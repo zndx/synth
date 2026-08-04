@@ -1,0 +1,24 @@
+// synth native engine surface.
+//
+// The shared federation face is zndx.engine.v1.Engine, vendored at
+// components/signals-protocol — serve() registers BOTH on one port
+// (:50351 per the engine lattice).
+//
+// Change ritual (house standard): edit → `just proto` → implement the
+// servicer → commit src/synth/engine/generated/.
+syntax = "proto3";
+
+package synth.engine;
+
+service SynthEngine {
+  // Liveness/capability report; mirrors the aegir EngineStatus shape.
+  rpc EngineStatus(EngineStatusRequest) returns (EngineStatusReply);
+}
+
+message EngineStatusRequest {}
+
+message EngineStatusReply {
+  string project = 1;  // always "synth"
+  string version = 2;
+  repeated string capabilities = 3;
+}

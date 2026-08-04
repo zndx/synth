@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://devenv.sh/devenv.schema.json
+inputs:
+  nixpkgs:
+    url: github:cachix/devenv-nixpkgs/rolling
+  # RustFS is not in nixpkgs — built from source via its flake (vigil precedent).
+  # Pinned to the rev that built clean here 2026-08-04 (1.0.0-beta.12) so a
+  # floating HEAD can't spring a surprise source rebuild; advance deliberately.
+  rustfs:
+    url: github:rustfs/rustfs/99701e9f52eaafecccd73b3a2a35bf66423dd4f9
+  # qdrant 1.18.2 on current rolling fails to compile (rustc/LLVM stdarch
+  # AVX-512 VNNI intrinsic mismatch in its quantization crate). Pin qdrant
+  # alone to the atelier-proven rev — qdrant 1.17.1, already realized in
+  # this host's store. Drop this input when rolling's qdrant builds again.
+  nixpkgs-qdrant:
+    url: github:cachix/devenv-nixpkgs/5941ed7aa58a1651f373ccfd5a106e1597ec8dd6
+
+# Secrets: DECLARED in secretspec.toml, PROVIDED per environment.
+# dotenv (.env) is the low-friction local default; SOPS/age is the committed
+# encrypted store (see .sops.yaml — sops is also a secretspec provider).
+# Switch per machine/CI: `devenv --secretspec-provider sops shell`
+# or `secretspec config global init`.
+secretspec:
+  enable: true
+  provider: dotenv
+  profile: default

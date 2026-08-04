@@ -1,0 +1,9 @@
+[submodule "components/oss-deluge"]
+	path = components/oss-deluge
+	url = git@github.com:zndx/oss-deluge.git
+[submodule "components/kvasir"]
+	path = components/kvasir
+	url = git@github.com:zndx/kvasir.git
+[submodule "components/signals-protocol"]
+	path = components/signals-protocol
+	url = git@github.com:zndx/signals-protocol.git

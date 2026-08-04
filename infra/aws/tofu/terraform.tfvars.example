@@ -1,0 +1,7 @@
+# Shared defaults template. Copy to terraform.tfvars for committed shared
+# values; use local.auto.tfvars (gitignored) for per-developer overrides.
+#
+# IMPORTANT: developer_email / developer_prefix are auto-detected by the
+# tooling. Do NOT set them here.
+aws_region  = "us-west-2"
+environment = "dev"

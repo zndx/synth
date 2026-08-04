@@ -1,0 +1,59 @@
+# ── Devenv / Nix ────────────────────────────────────────────────────────────
+.devenv*
+devenv.local.nix
+devenv.local.yaml
+.direnv
+
+# pre-commit (deliberately unversioned — house norm)
+.pre-commit-config.yaml
+
+# ── Build artifacts / materialized config (never source of truth) ───────────
+build/
+
+# ── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.so
+.venv/
+*.egg-info/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# ── Rust (in-repo crates; submodules carry their own) ───────────────────────
+target/
+
+# ── Env / secrets — plaintext stays out; encrypted lives in config/secrets/ ─
+.env
+.env.*
+!.env.example
+
+# ── Infra ───────────────────────────────────────────────────────────────────
+**/.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+local.auto.tfvars
+.ansible_cache/
+*.retry
+
+# ── Docs ────────────────────────────────────────────────────────────────────
+docs/current/book/
+
+# ── Node / UI ───────────────────────────────────────────────────────────────
+node_modules/
+ui/dist/
+
+# ── Zarf — packages are transported, not committed; realized closure JSONs
+#    ARE committed as release provenance (house standard) ────────────────────
+zarf/zarf-package-*.tar.zst
+
+# ── Editor / OS noise ───────────────────────────────────────────────────────
+*.swp
+*~
+.DS_Store
+.idea/

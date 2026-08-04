@@ -1,0 +1,8 @@
+# SOPS configuration for synth secrets (committed encrypted files).
+# Decrypt with: sops --decrypt <file>
+# The age private key lives at ~/.config/sops/age/keys.txt
+# secretspec's `sops` provider reads the same encrypted files, so the
+# declaration (secretspec.toml) stays separate from the storage (SOPS/age).
+creation_rules:
+  - path_regex: 'config/secrets/.*\.env'
+    age: age1sfpdmc0ap0y2y378u2ge0e8x6rxygjd5j6gzd4fhfecknl7ac4yswpqajw

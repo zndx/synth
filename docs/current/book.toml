@@ -1,0 +1,20 @@
+[book]
+title = "Synth"
+authors = ["Ryan Hill"]
+src = "src"
+
+[build]
+build-dir = "book"
+
+# Layout mirrors Ægir/cyberphy (docs/current). katex + mermaid preprocessors
+# stay disabled — incompatible with mdbook 0.5.x (house norm); use MathJax
+# via theme if math lands.
+[preprocessor.d2]
+layout = "elk"
+
+[output.html]
+additional-css = ["theme/custom.css"]
+default-theme = "light"
+
+[output.html.print]
+enable = true

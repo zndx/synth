@@ -1,0 +1,10 @@
+{
+  "schema": "synth/artifacts.manifest/v1",
+  "package": "zarf-package-synth-amd64-0.1.0.tar.zst",
+  "size_budget_bytes": 2147483648,
+  "size_warn_bytes": 1879048192,
+  "bootstrap_images": [],
+  "package_images": [],
+  "binaries": [],
+  "external_artifacts": []
+}

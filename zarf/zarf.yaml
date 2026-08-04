@@ -1,0 +1,21 @@
+kind: ZarfPackageConfig
+metadata:
+  name: synth
+  description: "synth — airgap-ready deployment package"
+  version: 0.1.0
+  architecture: amd64
+
+# House laws (cyberphy converge): CLOSURE — everything the deploy needs is
+# declared in artifacts.manifest.json and gated at BUILD time by
+# scripts/check-closure.py, so nothing is discovered missing in the air gap.
+# SBOMs are REQUIRED: never pass --skip-sbom; the closure gate asserts their
+# presence in the built package (synth raises the bar over the aegir copy).
+components:
+  - name: synth-manifests
+    required: true
+    description: "Namespace and base manifests"
+    manifests:
+      - name: synth-namespace
+        namespace: synth
+        files:
+          - manifests/namespace.yaml

@@ -1,0 +1,46 @@
+# mdBook + D2 → GitHub Pages. Matches the house docs pipeline (Ægir/cyberphy).
+name: docs
+
+on:
+  push:
+    branches: [trunk]
+    paths:
+      - "docs/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install D2
+        run: curl -fsSL https://d2lang.com/install.sh | sh -s --
+      # cargo install is slow but exact; the docs workflow runs rarely.
+      # katex/mermaid preprocessors stay off (mdbook 0.5.x incompatibility).
+      - name: Install mdBook + mdbook-d2
+        run: cargo install mdbook@0.5.2 mdbook-d2@0.3.8 --locked
+      - name: Build book
+        run: mdbook build docs/current
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/current/book
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

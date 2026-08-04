@@ -1,0 +1,36 @@
+[project]
+name = "synth"
+version = "0.1.0"
+description = "zndx synth — federated gRPC engine with thin CLI/TUI/MCP clients (engine-first)"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "pyhocon>=0.3.61",
+    "grpcio>=1.66",
+    "protobuf>=5.28",
+]
+
+[project.scripts]
+synth = "synth.app:main"
+synth-cli = "synth.cli:main"
+synth-mcp = "synth.mcp_server:main"
+synth-engine = "synth.engine:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "behave>=1.2.6",
+    "grpcio-tools>=1.66",
+    "mypy-protobuf>=3.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/synth"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

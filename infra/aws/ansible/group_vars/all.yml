@@ -1,0 +1,5 @@
+# Cross-cutting vars — values here MUST match their tofu counterparts
+# (house rule; the inventory itself is generated from tofu state).
+project: synth
+aws_region: us-west-2
+# rke2_version: pin when the workstation/airgap modalities land
