@@ -88,6 +88,7 @@ export function decodeDigit(byte: number, preferLetters = true): string {
 export class MarqueeDecoder {
   private prev: number[] | null = null;
   private buffer = "";
+  private stable: string | null = null;
 
   feed(digits: number[]): void {
     const prev = this.prev;
@@ -107,15 +108,65 @@ export class MarqueeDecoder {
       digits[2] === prev[3];
     if (scrolledLeft) {
       this.buffer += decodeDigit(digits[3]);
-      if (this.buffer.length > 48) this.buffer = this.buffer.slice(-48);
+      if (this.buffer.length > 160) this.buffer = this.buffer.slice(-160);
+      if (this.stable === null) this.tryStabilize();
     } else {
+      // Fresh display content — drop the register and any lock.
       this.buffer = digits.map((b) => decodeDigit(b)).join("");
+      this.stable = null;
     }
     this.prev = digits.slice();
   }
 
+  /**
+   * Linear-shift-register stabilization: a looping marquee repeats with
+   * some period p — once the stream's tail contains two full copies of
+   * the same p-glyph cycle, lock the canonical single period (rotated to
+   * start after the loop's longest separator gap) and hold it while the
+   * loop keeps confirming it.
+   */
+  private tryStabilize(): void {
+    const s = this.buffer;
+    for (let p = 4; p <= Math.floor(s.length / 2); p++) {
+      const tail = s.slice(-2 * p);
+      if (tail.slice(0, p) === tail.slice(p)) {
+        const period = tail.slice(p);
+        this.stable = MarqueeDecoder.canonicalize(period);
+        return;
+      }
+    }
+  }
+
+  /** Rotate the cycle so it begins right after its longest run of
+   * separators (spaces / the 0x01 mid-dash) — "…LUGE   01·BOA…" becomes
+   * "01·BOARDS OF DELUGE". */
+  private static canonicalize(period: string): string {
+    const doubled = period + period;
+    let bestEnd = 0;
+    let bestLen = -1;
+    let run = 0;
+    for (let i = 0; i < doubled.length && i < period.length * 2; i++) {
+      if (doubled[i] === " " || doubled[i] === "·") {
+        run++;
+        if (run > bestLen && i >= period.length - 1) {
+          bestLen = run;
+          bestEnd = i;
+        }
+      } else {
+        run = 0;
+      }
+    }
+    const start = bestLen > 0 ? (bestEnd + 1) % period.length : 0;
+    return doubled.slice(start, start + period.length).trim();
+  }
+
   get text(): string {
-    return this.buffer.trim();
+    return this.stable ?? this.buffer.slice(-48).trim();
+  }
+
+  /** True when the register has locked a repeating cycle. */
+  get isStable(): boolean {
+    return this.stable !== null;
   }
 
   /** The current 4-glyph display window — what the 7-seg shows RIGHT NOW.

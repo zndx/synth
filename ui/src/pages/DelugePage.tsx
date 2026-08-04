@@ -32,11 +32,13 @@ function DelugePage() {
   const decoderRef = useRef(new MarqueeDecoder());
   const [decoded, setDecoded] = useState("");
   const [win, setWin] = useState("");
+  const [looping, setLooping] = useState(false);
   useEffect(() => {
     if (digits) {
       decoderRef.current.feed(digits);
       setDecoded(decoderRef.current.text);
       setWin(decoderRef.current.window);
+      setLooping(decoderRef.current.isStable);
     }
   }, [digits]);
   const prevNavRef = useRef<ReturnType<typeof inferActivePath> | undefined>(undefined);
@@ -190,6 +192,17 @@ function DelugePage() {
               <span style={{ color: "var(--text-color-kumo-strong)" }}>
                 {decoded || "—"}
               </span>
+              {looping && (
+                <span
+                  style={{
+                    color: "var(--text-color-kumo-subtle)",
+                    marginLeft: 10,
+                    fontSize: 11,
+                  }}
+                >
+                  ⟳ loop
+                </span>
+              )}
             </div>
           </div>
           <AgendaGuidance item={agendaItem} nav={nav} />
