@@ -25,5 +25,13 @@ def get_config() -> ConfigTree:
     return load_config()
 
 
+def get_str(path: str) -> str:
+    return str(load_config().get(path))
+
+
+def get_int(path: str) -> int:
+    return int(str(load_config().get(path)))
+
+
 def reset_config() -> None:
     load_config.cache_clear()

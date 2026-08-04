@@ -20,5 +20,178 @@ message EngineStatusRequest {}
 message EngineStatusReply {
   string project = 1;  // always "synth"
   string version = 2;
-  repeated string capabilities = 3;
+  repeated string capabilities = 3;  // includes "deluge" when a device is attached
 }
+
+// ═══ DRAFT (design sketch 2026-08-04, unimplemented — see
+// docs/scratch/2026-08-04/020418_engine_proto_sketch.md) ═══
+
+// Realizes the three SysML interface defs (ScreenStream, SmSysexRpc,
+// RealtimeMidi) — one RPC group per interface so proto and ontology
+// cannot diverge.
+service Deluge {
+  rpc DeviceStatus(DeviceStatusRequest) returns (DeviceStatusReply);
+  // Shows the firmware's canned hello popup on the physical display
+  // (SysEx namespace 0x01 — the payload is ignored by the firmware).
+  rpc Popup(PopupRequest) returns (PopupReply);
+  rpc StreamScreen(StreamScreenRequest) returns (stream ScreenFrame);
+  rpc StreamDebugLog(StreamDebugLogRequest) returns (stream DebugLogLine);
+  rpc FsDir(FsDirRequest) returns (FsDirReply);
+  rpc FsRead(FsReadRequest) returns (stream FsChunk);
+  rpc FsWrite(stream FsWriteChunk) returns (FsWriteReply);
+  rpc FsOp(FsOpRequest) returns (FsOpReply);
+  rpc SendMidi(SendMidiRequest) returns (SendMidiReply);
+  // Clock-leader transport: Start + steady 0xF8 ticks at `bpm` (the
+  // device follows external clock when clock-in is enabled), Stop ends.
+  rpc Transport(TransportRequest) returns (TransportReply);
+}
+
+message TransportRequest {
+  string action = 1;   // "start" | "stop"
+  float bpm = 2;       // leader tempo; default 120 when 0
+  string pattern = 3;  // "" none | "demo" — engine-sequenced on the tick grid
+}
+message TransportReply {
+  bool rolling = 1;
+}
+
+// Sequential FSM over provisioning/work items (cyberphy converge
+// vocabulary: the engine detects and verifies; `manual` items are
+// executed by a human). Items are projections of unsatisfied model
+// constraints (see the census provisioning preconditions).
+service Agenda {
+  rpc ListAgenda(ListAgendaRequest) returns (ListAgendaReply);
+  rpc ProbeItem(ProbeItemRequest) returns (ProbeItemReply);
+  rpc ConfirmItem(ConfirmItemRequest) returns (ConfirmItemReply);
+}
+
+message ListAgendaRequest {}
+message AgendaItem {
+  string id = 1;
+  string title = 2;
+  string detail = 3;
+  string kind = 4;               // manual | auto | approval
+  string state = 5;              // pending | satisfied | unverified | blocked
+  repeated string target = 6;    // nav path, e.g. SETTINGS/MIDI/FOLLOW
+  string evidence = 7;           // last probe evidence, human-legible
+}
+message ListAgendaReply {
+  repeated AgendaItem items = 1;
+  string current = 2;            // id of the focal (first non-satisfied) item
+}
+message ProbeItemRequest { string id = 1; }
+message ProbeItemReply { AgendaItem item = 1; }
+message ConfirmItemRequest {
+  string id = 1;
+  bool satisfied = 2;            // human attestation for manual items
+}
+message ConfirmItemReply { AgendaItem item = 1; }
+
+// ACP adapter supervision (grok / vibe / claude) — session model in
+// docs/scratch/2026-08-04/020419_acp_harness_sessions.md.
+service Harness {
+  rpc ListAdapters(ListAdaptersRequest) returns (ListAdaptersReply);
+  rpc OpenSession(OpenSessionRequest) returns (OpenSessionReply);
+  rpc Prompt(PromptRequest) returns (stream SessionUpdate);
+  rpc RespondPermission(RespondPermissionRequest) returns (RespondPermissionReply);
+  rpc SetSessionModel(SetSessionModelRequest) returns (SetSessionModelReply);
+  rpc CloseSession(CloseSessionRequest) returns (CloseSessionReply);
+}
+
+message PopupRequest {}
+message PopupReply {}
+
+message DeviceStatusRequest {}
+message DeviceStatusReply {
+  bool connected = 1;
+  string firmware_version = 2;  // from universal identity request
+  uint32 usb_vid = 3;
+  uint32 usb_pid = 4;
+  uint32 cables = 5;            // 1 = pre-community firmware; 3 = current
+}
+
+message StreamScreenRequest {}
+message ScreenFrame {
+  enum Kind { KIND_UNSPECIFIED = 0; OLED_FULL = 1; OLED_DELTA = 2; SEVEN_SEG = 3; }
+  Kind kind = 1;
+  bytes payload = 2;
+  uint32 offset = 3;  // OLED_DELTA only
+}
+
+message StreamDebugLogRequest {}
+message DebugLogLine { string line = 1; }
+
+message FsDirRequest { string path = 1; }
+message FsDirReply {
+  message Entry { string name = 1; bool is_dir = 2; uint64 size = 3; }
+  repeated Entry entries = 1;
+}
+message FsReadRequest { string path = 1; }
+message FsChunk { bytes data = 1; }
+message FsWriteChunk {
+  string path = 1;  // first chunk only
+  bytes data = 2;
+}
+message FsWriteReply { uint64 bytes_written = 1; }
+message FsOpRequest {
+  enum Op { OP_UNSPECIFIED = 0; DELETE = 1; MKDIR = 2; RENAME = 3; COPY = 4; MOVE = 5; UTIME = 6; }
+  Op op = 1;
+  string path = 2;
+  string target = 3;  // RENAME/COPY/MOVE
+}
+message FsOpReply {}
+message SendMidiRequest {
+  uint32 cable = 1;  // 1-2; cable 3 is engine-reserved for SysEx
+  bytes data = 2;
+}
+message SendMidiReply {}
+
+message ListAdaptersRequest {}
+message ListAdaptersReply {
+  message Adapter {
+    string name = 1;          // grok | vibe | claude
+    bool binary_present = 2;
+    bool key_present = 3;     // via secretspec, never read directly
+    bool endpoint_resolved = 4;
+  }
+  repeated Adapter adapters = 1;
+}
+message OpenSessionRequest {
+  string adapter = 1;
+  string session_id = 2;  // shared with the terminal session id
+  string workspace = 3;
+}
+message OpenSessionReply {}
+message PromptRequest {
+  string session_id = 1;
+  string prompt = 2;
+}
+message SessionUpdate {
+  oneof update {
+    string text = 1;               // ANSI-rendered output
+    PermissionRequest permission = 2;
+    Usage usage = 3;
+    bool done = 4;
+  }
+}
+message PermissionRequest {
+  string request_id = 1;
+  string description = 2;
+}
+message Usage {
+  uint64 input_tokens = 1;
+  uint64 output_tokens = 2;
+}
+message RespondPermissionRequest {
+  string session_id = 1;
+  string request_id = 2;
+  bool approve = 3;
+}
+message RespondPermissionReply {}
+message SetSessionModelRequest {
+  string session_id = 1;
+  string model = 2;
+}
+message SetSessionModelReply {}
+message CloseSessionRequest { string session_id = 1; }
+message CloseSessionReply {}

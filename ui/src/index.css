@@ -1,0 +1,7 @@
+/* Org design norms (cldr-design-template): Kumo tokens over Tailwind v4, keiretsu theme.
+   Kumo styles must register theme tokens before Tailwind. @source is required — Tailwind v4 does
+   not scan node_modules by default (KUMO_MIGRATION.md). Entry order is load-bearing (aegir). */
+@source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@import "@cloudflare/kumo/styles/tailwind";
+@import "tailwindcss";
+@import "./styles/theme-keiretsu.css";

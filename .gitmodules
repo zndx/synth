@@ -10,3 +10,7 @@
 [submodule "components/oss-grok-build"]
 	path = components/oss-grok-build
 	url = git@github.com:zndx/oss-grok-build.git
+[submodule "components/sdg-corpora"]
+	path = components/sdg-corpora
+	url = git@github.com:zndx/sdg-corpora.git
+	branch = trunk

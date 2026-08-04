@@ -31,7 +31,7 @@ federation via the signals-protocol.
 | engine gRPC | **50351** | gaius 50051 · aegir 50151 · atelier 50251 |
 | postgres | 5566 | cyberphy 5438 · gaius 5444 · signals 5455 · atelier 5533 · aegir 5555 |
 | qdrant | 6365 http / 6366 grpc | atelier 6333/6334 · gaius 6339/6340 · aegir 6355/6356 |
-| gateway | 8391 | aegir gateway 8091 |
+| gateway | 8391 (uvicorn) · **8392 TLS** (caddy, local CA — getUserMedia needs it) | aegir gateway 8091, caddy 8080 |
 | vLLM range | 8300–8399 | gaius 8080 · aegir 8100 · atelier 8200 |
 | rustfs | 9000/9001 (devenv-allocated) | always read `RUSTFS_*` env at runtime |
 

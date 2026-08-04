@@ -45,6 +45,7 @@ in
 
   packages = with pkgs; [
     git
+    gh
     jq
     just
     # docs
@@ -77,12 +78,27 @@ in
     uv.sync.enable = true;
   };
 
-  # UI toolchain — enable when ui/ gains a package.json:
-  # languages.javascript = {
-  #   enable = true;
-  #   package = pkgs.nodejs_22;
-  #   pnpm.enable = true;
-  # };
+  languages.javascript = {
+    enable = true;
+    package = pkgs.nodejs_22;
+    pnpm.enable = true;
+  };
+
+  # TLS front for the LAN clients (iPad getUserMedia needs a secure
+  # context; WebKit, no exceptions). caddy internal CA; clients trust
+  # the root cert once per device. :8392 tls -> gateway :8391.
+  services.caddy = {
+    enable = true;
+    config = ''
+      {
+        local_certs
+      }
+      :8392 {
+        tls internal
+        reverse_proxy 127.0.0.1:8391
+      }
+    '';
+  };
 
   # Postgres port lattice on the shared host:
   #   cyberphy 5438 · gaius 5444 · signals 5455 · atelier 5533 · aegir 5555 · synth 5566
@@ -136,6 +152,22 @@ in
           port = 6365;
           path = "/healthz";
         };
+        initial_delay_seconds = 2;
+        period_seconds = 5;
+      };
+    };
+  };
+
+  # Engine first, gateway after it reports healthy. The engine needs the
+  # audio group for /dev/snd rawmidi (usermod applied 2026-08-04; fresh
+  # login shells have it).
+  processes.synth-engine.exec = "uv run synth-engine";
+  processes.gateway = {
+    exec = "uv run synth-gateway";
+    process-compose = {
+      depends_on.synth-engine.condition = "process_started";
+      readiness_probe = {
+        http_get = { host = "127.0.0.1"; port = 8391; path = "/api/status"; };
         initial_delay_seconds = 2;
         period_seconds = 5;
       };

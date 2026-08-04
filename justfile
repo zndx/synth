@@ -28,6 +28,8 @@ sync:
     uv sync
 
 # Proto change ritual: edit .proto -> just proto -> implement servicer -> commit generated/
+# Compiles the native surface AND the vendored federation face; the sed
+# lines are the gaius absolute->package import ritual.
 proto:
     mkdir -p src/synth/engine/generated
     touch src/synth/engine/generated/__init__.py
@@ -37,6 +39,19 @@ proto:
         --pyi_out=src/synth/engine/generated \
         --grpc_python_out=src/synth/engine/generated \
         src/synth/engine/proto/synth_engine.proto
+    uv run python -m grpc_tools.protoc \
+        -I components/signals-protocol/proto \
+        --python_out=src/synth/engine/generated \
+        --pyi_out=src/synth/engine/generated \
+        --grpc_python_out=src/synth/engine/generated \
+        components/signals-protocol/proto/zndx/engine/v1/engine.proto
+    touch src/synth/engine/generated/zndx/__init__.py \
+          src/synth/engine/generated/zndx/engine/__init__.py \
+          src/synth/engine/generated/zndx/engine/v1/__init__.py
+    sed -i 's/^import synth_engine_pb2/from . import synth_engine_pb2/' \
+        src/synth/engine/generated/synth_engine_pb2_grpc.py
+    sed -i 's/^from zndx.engine.v1 import/from synth.engine.generated.zndx.engine.v1 import/' \
+        src/synth/engine/generated/zndx/engine/v1/engine_pb2_grpc.py
 
 # ─── db (dbmate; DATABASE_URL from devenv) ──────────────────────────────────
 
