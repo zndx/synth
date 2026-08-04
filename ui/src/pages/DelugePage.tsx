@@ -40,7 +40,8 @@ function DelugePage() {
     }
   }, [digits]);
   const prevNavRef = useRef<ReturnType<typeof inferActivePath> | undefined>(undefined);
-  const nav = inferActivePath(decoded, win, prevNavRef.current);
+  const agendaTargetRef = useRef<string[] | undefined>(undefined);
+  const nav = inferActivePath(decoded, win, prevNavRef.current, agendaTargetRef.current);
   prevNavRef.current = nav;
 
   useEffect(() => {
@@ -57,9 +58,12 @@ function DelugePage() {
   const loadAgenda = () =>
     fetch("/api/agenda")
       .then((r) => r.json())
-      .then((data: { items: AgendaItemDto[]; current: string }) =>
-        setAgendaItem(data.items.find((i) => i.id === data.current) ?? null),
-      )
+      .then((data: { items: AgendaItemDto[]; current: string }) => {
+        const item = data.items.find((i) => i.id === data.current) ?? null;
+        // The focal target doubles as the nav-inference tiebreak bias.
+        agendaTargetRef.current = item && item.state !== "satisfied" ? item.target : undefined;
+        setAgendaItem(item);
+      })
       .catch(() => {});
   useEffect(() => {
     loadAgenda();

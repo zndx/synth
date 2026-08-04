@@ -57,15 +57,39 @@ export function inferActivePath(
   marquee: string,
   window: string,
   previous?: ActivePath,
+  bias?: string[],
 ): ActivePath {
   const w = window.toUpperCase().trim();
   const candidates = WINDOW_INDEX.get(w);
   if (candidates?.length) {
+    // The device is a one-gesture machine: from a position you can reach
+    // a SIBLING (turn), a CHILD (press), the PARENT (back), or a LEVEL-1
+    // ENTRY of any root (click / shift-click — menus enter at the first
+    // level, editor roots resumed at the last-visited sibling). Rank:
+    // 1) one-gesture reachability, 2) nearest branch to the previous
+    // position, 3) the guidance bias (focal agenda target — resolves
+    // e.g. "MIDI" = SETTINGS>MIDI vs the song editor's "Midi Learn"),
+    // 4) root preference order. Unreachable depths only win when nothing
+    // reachable matches (best-effort re-orientation).
     const prev = previous?.inferred === false ? previous.path : [];
+    const aim = bias ?? [];
+    const sameSeq = (a: string[], b: string[]) =>
+      a.length === b.length && a.every((seg, i) => seg === b[i]);
+    const reachable = (candidate: string[]): boolean => {
+      if (candidate.length === 2) return true; // fresh entry at level 1
+      if (!prev.length) return false;
+      if (sameSeq(candidate.slice(0, -1), prev.slice(0, -1))) return true; // sibling
+      if (sameSeq(candidate.slice(0, -1), prev)) return true; // child
+      if (sameSeq(candidate, prev.slice(0, -1))) return true; // parent
+      return false;
+    };
     let best = candidates[0];
     let bestScore = -1;
     for (const candidate of candidates) {
-      const score = commonPrefix(candidate, prev);
+      const score =
+        (reachable(candidate) ? 1_000_000 : 0) +
+        commonPrefix(candidate, prev) * 100 +
+        commonPrefix(candidate, aim);
       if (score > bestScore) {
         bestScore = score;
         best = candidate;

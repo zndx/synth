@@ -11,10 +11,15 @@ reports `unverified` with its evidence string; it never fakes satisfied.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 from synth.engine import transport as dt
+
+# Engine restarts must not wipe provisioning attestations/evidence.
+_STATE_FILE = Path(__file__).resolve().parents[3] / "build" / "agenda_state.json"
 
 PENDING = "pending"
 SATISFIED = "satisfied"
@@ -92,6 +97,24 @@ class AgendaRegistry:
                 probe=lambda: _probe_clock(transport),
             ),
         ]
+        self._restore()
+
+    def _restore(self) -> None:
+        try:
+            saved = json.loads(_STATE_FILE.read_text())
+        except (OSError, ValueError):
+            return
+        for item in self.items:
+            if state := saved.get(item.id):
+                item.state = state.get("state", item.state)
+                item.evidence = state.get("evidence", item.evidence)
+
+    def _persist(self) -> None:
+        _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _STATE_FILE.write_text(json.dumps(
+            {i.id: {"state": i.state, "evidence": i.evidence} for i in self.items},
+            indent=2,
+        ))
 
     def get(self, item_id: str) -> AgendaEntry | None:
         return next((i for i in self.items if i.id == item_id), None)
@@ -106,6 +129,7 @@ class AgendaRegistry:
             return None
         if item.probe is not None:
             item.state, item.evidence = item.probe()
+            self._persist()
         return item
 
     def confirm(self, item_id: str, satisfied: bool) -> AgendaEntry | None:
@@ -115,4 +139,5 @@ class AgendaRegistry:
         item.state = SATISFIED if satisfied else PENDING
         if satisfied and not item.evidence:
             item.evidence = "human attestation"
+        self._persist()
         return item
