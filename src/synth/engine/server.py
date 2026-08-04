@@ -24,7 +24,8 @@ from synth.engine.generated.zndx.engine.v1 import engine_pb2_grpc as zpb_grpc
 
 log = logging.getLogger("synth.engine")
 
-POLL_INTERVAL = 0.25   # 7-seg request/reply is cheap; well inside the device's comfort
+POLL_INTERVAL = 0.15   # 7-seg request/reply is cheap; fast enough that a
+                       # scrolling marquee advances ≤2 steps between polls
 KEEPALIVE_INTERVAL = 5.0
 
 

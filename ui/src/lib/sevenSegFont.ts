@@ -88,6 +88,7 @@ export function decodeDigit(byte: number, preferLetters = true): string {
 export class MarqueeDecoder {
   private prev: number[] | null = null;
   private buffer = "";
+  private lastPass = "";
   private stable: string | null = null;
 
   feed(digits: number[]): void {
@@ -99,65 +100,51 @@ export class MarqueeDecoder {
     ) {
       return; // identical frame — a refresh, not new content
     }
-    const scrolledLeft =
-      prev !== null &&
-      prev.length === 4 &&
-      digits.length === 4 &&
-      digits[0] === prev[1] &&
-      digits[1] === prev[2] &&
-      digits[2] === prev[3];
-    if (scrolledLeft) {
-      this.buffer += decodeDigit(digits[3]);
+    // The firmware's marquee BOUNCES: forward one glyph per step to the
+    // end, then a fast multi-char rewind to the start. The poll samples
+    // this, so consecutive frames may be 1-2 forward steps apart; rewind
+    // samples share no honest overlap. Require >= 2 glyphs of overlap
+    // (k <= 2) — single-char overlaps match accidentally during rewinds.
+    let shift = 0;
+    if (prev !== null && prev.length === 4 && digits.length === 4) {
+      for (let k = 1; k <= 2; k++) {
+        if (digits.slice(0, 4 - k).every((b, i) => b === prev[k + i])) {
+          shift = k;
+          break;
+        }
+      }
+    }
+    if (shift > 0) {
+      for (let i = 4 - shift; i < 4; i++) this.buffer += decodeDigit(digits[i]);
       if (this.buffer.length > 160) this.buffer = this.buffer.slice(-160);
-      if (this.stable === null) this.tryStabilize();
     } else {
-      // Fresh display content — drop the register and any lock.
-      this.buffer = digits.map((b) => decodeDigit(b)).join("");
-      this.stable = null;
+      // Pass boundary (rewind or genuinely fresh content).
+      const finished = this.buffer.trim();
+      const window = digits.map((b) => decodeDigit(b)).join("");
+      if (finished.length >= 8) {
+        // Two consecutive passes that agree (allowing a missed lead-in on
+        // the first observed pass) lock the register.
+        if (
+          this.lastPass &&
+          (finished.endsWith(this.lastPass) || this.lastPass.endsWith(finished))
+        ) {
+          this.stable =
+            finished.length >= this.lastPass.length ? finished : this.lastPass;
+        } else if (this.lastPass) {
+          this.stable = null;
+        }
+        this.lastPass = finished;
+      }
+      // Hold the lock through rewind fragments (substrings of the locked
+      // text); any foreign window (menu entry, popup) drops it.
+      const w = window.trim();
+      if (this.stable && w && !this.stable.includes(w)) {
+        this.stable = null;
+        this.lastPass = "";
+      }
+      this.buffer = window;
     }
     this.prev = digits.slice();
-  }
-
-  /**
-   * Linear-shift-register stabilization: a looping marquee repeats with
-   * some period p — once the stream's tail contains two full copies of
-   * the same p-glyph cycle, lock the canonical single period (rotated to
-   * start after the loop's longest separator gap) and hold it while the
-   * loop keeps confirming it.
-   */
-  private tryStabilize(): void {
-    const s = this.buffer;
-    for (let p = 4; p <= Math.floor(s.length / 2); p++) {
-      const tail = s.slice(-2 * p);
-      if (tail.slice(0, p) === tail.slice(p)) {
-        const period = tail.slice(p);
-        this.stable = MarqueeDecoder.canonicalize(period);
-        return;
-      }
-    }
-  }
-
-  /** Rotate the cycle so it begins right after its longest run of
-   * separators (spaces / the 0x01 mid-dash) — "…LUGE   01·BOA…" becomes
-   * "01·BOARDS OF DELUGE". */
-  private static canonicalize(period: string): string {
-    const doubled = period + period;
-    let bestEnd = 0;
-    let bestLen = -1;
-    let run = 0;
-    for (let i = 0; i < doubled.length && i < period.length * 2; i++) {
-      if (doubled[i] === " " || doubled[i] === "·") {
-        run++;
-        if (run > bestLen && i >= period.length - 1) {
-          bestLen = run;
-          bestEnd = i;
-        }
-      } else {
-        run = 0;
-      }
-    }
-    const start = bestLen > 0 ? (bestEnd + 1) % period.length : 0;
-    return doubled.slice(start, start + period.length).trim();
   }
 
   get text(): string {
