@@ -1,0 +1,512 @@
+{
+ "name": "take-verse-bass-follow",
+ "bpm": 116,
+ "bar_ticks": 768,
+ "notes": "8-bar verse core, bass channel only \u2014 record-pass material cut from hearing-damage-band. Retargeted to ch0 for Follow-routed record passes.",
+ "events": [
+  {
+   "tick": 0,
+   "note": 34,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 12,
+   "note": 34,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 24,
+   "note": 34,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 36,
+   "note": 34,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 42,
+   "note": 46,
+   "vel": 52,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 48,
+   "note": 34,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 60,
+   "note": 34,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 72,
+   "note": 34,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 84,
+   "note": 34,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 96,
+   "note": 34,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 108,
+   "note": 34,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 120,
+   "note": 34,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 132,
+   "note": 34,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 138,
+   "note": 46,
+   "vel": 52,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 144,
+   "note": 34,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 156,
+   "note": 34,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 168,
+   "note": 34,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 180,
+   "note": 34,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 192,
+   "note": 30,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 204,
+   "note": 30,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 216,
+   "note": 30,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 228,
+   "note": 30,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 234,
+   "note": 42,
+   "vel": 52,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 240,
+   "note": 30,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 252,
+   "note": 30,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 264,
+   "note": 30,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 276,
+   "note": 30,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 288,
+   "note": 30,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 300,
+   "note": 30,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 312,
+   "note": 30,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 324,
+   "note": 30,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 330,
+   "note": 42,
+   "vel": 52,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 336,
+   "note": 30,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 348,
+   "note": 30,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 360,
+   "note": 30,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 372,
+   "note": 30,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 384,
+   "note": 37,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 396,
+   "note": 37,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 408,
+   "note": 37,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 420,
+   "note": 37,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 426,
+   "note": 49,
+   "vel": 52,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 432,
+   "note": 37,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 444,
+   "note": 37,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 456,
+   "note": 37,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 468,
+   "note": 37,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 480,
+   "note": 37,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 492,
+   "note": 37,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 504,
+   "note": 37,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 516,
+   "note": 37,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 522,
+   "note": 49,
+   "vel": 52,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 528,
+   "note": 37,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 540,
+   "note": 37,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 552,
+   "note": 37,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 564,
+   "note": 37,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 576,
+   "note": 32,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 588,
+   "note": 32,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 600,
+   "note": 32,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 612,
+   "note": 32,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 618,
+   "note": 44,
+   "vel": 52,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 624,
+   "note": 32,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 636,
+   "note": 32,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 648,
+   "note": 32,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 660,
+   "note": 32,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 672,
+   "note": 32,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 684,
+   "note": 32,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 696,
+   "note": 32,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 708,
+   "note": 32,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 714,
+   "note": 44,
+   "vel": 52,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 720,
+   "note": 32,
+   "vel": 79,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 732,
+   "note": 32,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 744,
+   "note": 32,
+   "vel": 68,
+   "dur": 7,
+   "ch": 0
+  },
+  {
+   "tick": 756,
+   "note": 32,
+   "vel": 59,
+   "dur": 7,
+   "ch": 0
+  }
+ ]
+}

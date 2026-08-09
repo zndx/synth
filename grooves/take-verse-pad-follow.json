@@ -1,0 +1,400 @@
+{
+ "name": "take-verse-pad-follow",
+ "bpm": 116,
+ "bar_ticks": 768,
+ "notes": "8-bar verse core, pad channel only \u2014 record-pass material cut from hearing-damage-band. Retargeted to ch0 for Follow-routed record passes.",
+ "events": [
+  {
+   "tick": 0,
+   "note": 58,
+   "vel": 64,
+   "dur": 60,
+   "ch": 0
+  },
+  {
+   "tick": 6,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 12,
+   "note": 61,
+   "vel": 61,
+   "dur": 60,
+   "ch": 0
+  },
+  {
+   "tick": 24,
+   "note": 65,
+   "vel": 57,
+   "dur": 60,
+   "ch": 0
+  },
+  {
+   "tick": 24,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 42,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 60,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 78,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 96,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 114,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 132,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 150,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 168,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 186,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 192,
+   "note": 54,
+   "vel": 64,
+   "dur": 60,
+   "ch": 0
+  },
+  {
+   "tick": 198,
+   "note": 73,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 204,
+   "note": 58,
+   "vel": 61,
+   "dur": 60,
+   "ch": 0
+  },
+  {
+   "tick": 216,
+   "note": 61,
+   "vel": 57,
+   "dur": 60,
+   "ch": 0
+  },
+  {
+   "tick": 216,
+   "note": 73,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 234,
+   "note": 73,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 252,
+   "note": 73,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 270,
+   "note": 73,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 288,
+   "note": 73,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 306,
+   "note": 73,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 324,
+   "note": 73,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 342,
+   "note": 73,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 360,
+   "note": 73,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 378,
+   "note": 73,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 384,
+   "note": 56,
+   "vel": 64,
+   "dur": 60,
+   "ch": 0
+  },
+  {
+   "tick": 390,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 396,
+   "note": 61,
+   "vel": 61,
+   "dur": 60,
+   "ch": 0
+  },
+  {
+   "tick": 408,
+   "note": 65,
+   "vel": 57,
+   "dur": 60,
+   "ch": 0
+  },
+  {
+   "tick": 408,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 426,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 444,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 462,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 480,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 498,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 516,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 534,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 552,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 570,
+   "note": 77,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 576,
+   "note": 56,
+   "vel": 64,
+   "dur": 60,
+   "ch": 0
+  },
+  {
+   "tick": 582,
+   "note": 75,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 588,
+   "note": 60,
+   "vel": 61,
+   "dur": 60,
+   "ch": 0
+  },
+  {
+   "tick": 600,
+   "note": 63,
+   "vel": 57,
+   "dur": 60,
+   "ch": 0
+  },
+  {
+   "tick": 600,
+   "note": 75,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 618,
+   "note": 75,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 636,
+   "note": 75,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 654,
+   "note": 75,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 672,
+   "note": 75,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 690,
+   "note": 75,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 708,
+   "note": 75,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 726,
+   "note": 75,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 744,
+   "note": 75,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  },
+  {
+   "tick": 762,
+   "note": 75,
+   "vel": 32,
+   "dur": 5,
+   "ch": 0
+  }
+ ]
+}

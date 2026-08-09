@@ -17,6 +17,7 @@ import synth
 from synth.config import get_int, get_str
 from synth.engine import transport as dt
 from synth.engine.agenda import AgendaRegistry
+from synth.engine.observe import RoomObserver
 from synth.engine.generated import synth_engine_pb2 as pb
 from synth.engine.generated import synth_engine_pb2_grpc as pb_grpc
 from synth.engine.generated.zndx.engine.v1 import engine_pb2 as zpb
@@ -41,6 +42,16 @@ class ScreenBroadcaster:
         self._subscribers: set[asyncio.Queue[list[int] | None]] = set()
         self._task: asyncio.Task | None = None
         self._last: list[int] | None = None
+        # While >0 the poll loop idles: smsysex replies can lag seconds,
+        # and a poll transact opening in that window swallows them (the
+        # fresh-fd race). Fs ops hold this for their whole duration.
+        self._quiet = 0
+
+    def pause(self) -> None:
+        self._quiet += 1
+
+    def resume(self) -> None:
+        self._quiet = max(0, self._quiet - 1)
 
     async def subscribe(self) -> asyncio.Queue[list[int] | None]:
         queue: asyncio.Queue[list[int] | None] = asyncio.Queue(maxsize=8)
@@ -62,6 +73,9 @@ class ScreenBroadcaster:
     async def _poll(self) -> None:
         since_emit = 0.0
         while self._subscribers:
+            if self._quiet:
+                await asyncio.sleep(POLL_INTERVAL)
+                continue
             frame = await asyncio.to_thread(self._transport.seven_seg)
             since_emit += POLL_INTERVAL
             if frame is not None and (frame != self._last or since_emit >= KEEPALIVE_INTERVAL):
@@ -71,17 +85,112 @@ class ScreenBroadcaster:
             await asyncio.sleep(POLL_INTERVAL)
 
 
+def _fs_abort_code(err: Exception) -> grpc.StatusCode:
+    if isinstance(err, dt.DelugeFsError) and err.err in (4, 5):
+        return grpc.StatusCode.NOT_FOUND
+    return grpc.StatusCode.UNAVAILABLE
+
+
 class DelugeServicer(pb_grpc.DelugeServicer):
     def __init__(self, transport: dt.DelugeTransport, screen: ScreenBroadcaster) -> None:
         self._transport = transport
         self._screen = screen
         self._clock = dt.ClockLeader()
+        self._fs = dt.SmSysex(transport)
+
+    async def FsDir(self, request, context):
+        self._screen.pause()
+        try:
+            entries = await asyncio.to_thread(self._fs.dir, request.path)
+        except dt.DelugeFsError as err:
+            await context.abort(_fs_abort_code(err), str(err))
+        finally:
+            self._screen.resume()
+        reply = pb.FsDirReply()
+        for e in entries:
+            reply.entries.add(name=e.get("name", ""),
+                              is_dir=bool(e.get("attr", 0) & 0x10),
+                              size=e.get("size", 0))
+        return reply
+
+    async def FsRead(self, request, context):
+        blocks = self._fs.read_file(request.path)
+        self._screen.pause()
+        try:
+            while True:
+                block = await asyncio.to_thread(next, blocks, None)
+                if block is None:
+                    break
+                yield pb.FsChunk(data=block)
+        except dt.DelugeFsError as err:
+            await context.abort(_fs_abort_code(err), str(err))
+        finally:
+            self._screen.resume()
+
+    async def FsWrite(self, request_iterator, context):
+        # v1 collects in memory — song XML and presets are small; sample
+        # uploads get a streaming bridge when they matter.
+        path = None
+        payload = bytearray()
+        async for chunk in request_iterator:
+            if path is None:
+                path = chunk.path
+            payload += chunk.data
+        if not path:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT,
+                                "first FsWriteChunk must carry the path")
+        self._screen.pause()
+        try:
+            written = await asyncio.to_thread(
+                self._fs.write_file, path, iter([bytes(payload)]))
+        except dt.DelugeFsError as err:
+            await context.abort(_fs_abort_code(err), str(err))
+        finally:
+            self._screen.resume()
+        return pb.FsWriteReply(bytes_written=written)
+
+    async def FsOp(self, request, context):
+        ops = {
+            pb.FsOpRequest.DELETE: ("delete", {"path": request.path}),
+            pb.FsOpRequest.MKDIR: ("mkdir", {"path": request.path}),
+            pb.FsOpRequest.RENAME: ("rename", {"from": request.path, "to": request.target}),
+            pb.FsOpRequest.COPY: ("copy", {"from": request.path, "to": request.target}),
+            pb.FsOpRequest.MOVE: ("move", {"from": request.path, "to": request.target}),
+            pb.FsOpRequest.UTIME: ("utime", {"path": request.path}),
+        }
+        if request.op not in ops:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "unknown fs op")
+        name, args = ops[request.op]
+        self._screen.pause()
+        try:
+            await asyncio.to_thread(self._fs.op, name, args)
+        except dt.DelugeFsError as err:
+            await context.abort(_fs_abort_code(err), str(err))
+        finally:
+            self._screen.resume()
+        return pb.FsOpReply()
 
     async def Transport(self, request, context):
         if request.action == "start":
             bpm = request.bpm or 120.0
-            pattern = dt.DEMO_PATTERN if request.pattern == "demo" else None
-            ok = await asyncio.to_thread(self._clock.start, bpm, pattern)
+            bar_ticks = 96
+            pattern = None
+            if request.pattern_data.events:
+                bar_ticks = request.pattern_data.bar_ticks or 96
+                pattern = []
+                for e in request.pattern_data.events:
+                    if not 1 <= e.velocity <= 127:
+                        await context.abort(grpc.StatusCode.INVALID_ARGUMENT,
+                                            f"velocity {e.velocity} out of range 1-127 "
+                                            f"(note {e.note} @ tick {e.tick})")
+                    if e.channel > 15 or e.note > 127 or e.tick >= bar_ticks:
+                        await context.abort(grpc.StatusCode.INVALID_ARGUMENT,
+                                            f"event out of range: tick {e.tick} note "
+                                            f"{e.note} ch {e.channel} (bar_ticks {bar_ticks})")
+                    pattern.append((e.tick, e.note, e.velocity, e.duration or 1, e.channel))
+            elif request.pattern == "demo":
+                pattern = dt.DEMO_PATTERN
+            ok = await asyncio.to_thread(self._clock.start, bpm, pattern, bar_ticks)
             if not ok:
                 await context.abort(grpc.StatusCode.UNAVAILABLE, "device not reachable")
             return pb.TransportReply(rolling=True)
@@ -115,6 +224,25 @@ class DelugeServicer(pb_grpc.DelugeServicer):
         if not ok:
             await context.abort(grpc.StatusCode.UNAVAILABLE, "device not reachable")
         return pb.SendMidiReply()
+
+    async def Hid(self, request, context):
+        from synth.engine.hid import HID_SYSEX_PREFIX
+        for e in request.events:
+            if e.kind in (3, 4):
+                frame = HID_SYSEX_PREFIX + bytes(
+                    [e.kind, e.a & 0x7F, e.b & 0x7F, 1 if e.on else 0, 0xF7])
+            elif e.kind == 5:
+                detents = max(-63, min(63, e.b))
+                frame = HID_SYSEX_PREFIX + bytes([5, e.a & 0x7F, 64 + detents, 0xF7])
+            else:
+                await context.abort(grpc.StatusCode.INVALID_ARGUMENT,
+                                    f"unknown hid kind {e.kind}")
+            ok = await asyncio.to_thread(self._transport.send, frame, dt.SYSEX_CABLE)
+            if not ok:
+                await context.abort(grpc.StatusCode.UNAVAILABLE, "device not reachable")
+            if e.delay_ms:
+                await asyncio.sleep(e.delay_ms / 1000)
+        return pb.HidReply()
 
     async def StreamScreen(self, request, context):
         queue = await self._screen.subscribe()
@@ -158,6 +286,23 @@ class AgendaServicer(pb_grpc.AgendaServicer):
         return pb.ConfirmItemReply(item=_agenda_item_pb(item))
 
 
+class ObserveServicer(pb_grpc.ObserveServicer):
+    def __init__(self, observer: RoomObserver) -> None:
+        self._observer = observer
+
+    async def ObserveAudio(self, request_iterator, context):
+        samples = 0
+        rate = 16000
+        async for chunk in request_iterator:
+            rate = chunk.sample_rate or rate
+            samples += await asyncio.to_thread(
+                self._observer.feed, chunk.pcm16, rate)
+        return pb.ObserveSummary(samples=samples, seconds=samples / rate)
+
+    async def ObservationStatus(self, request, context):
+        return pb.ObservationStatusReply(**self._observer.status())
+
+
 class SynthEngineServicer(pb_grpc.SynthEngineServicer):
     async def EngineStatus(self, request, context):
         capabilities = ["deluge"] if dt.find_deluge_card() is not None else []
@@ -190,7 +335,10 @@ async def serve() -> None:
     server = grpc.aio.server()
     pb_grpc.add_SynthEngineServicer_to_server(SynthEngineServicer(), server)
     pb_grpc.add_DelugeServicer_to_server(DelugeServicer(transport, screen), server)
-    pb_grpc.add_AgendaServicer_to_server(AgendaServicer(AgendaRegistry(transport)), server)
+    observer = RoomObserver()  # ONE ear: the mic stream and the agenda's
+    pb_grpc.add_AgendaServicer_to_server(                # acoustic probes
+        AgendaServicer(AgendaRegistry(transport, observer)), server)
+    pb_grpc.add_ObserveServicer_to_server(ObserveServicer(observer), server)
     zpb_grpc.add_EngineServicer_to_server(ZndxEngineServicer(), server)
 
     bound = server.add_insecure_port(f"{host}:{port}")

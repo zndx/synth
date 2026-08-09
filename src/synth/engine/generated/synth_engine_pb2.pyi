@@ -22,20 +22,46 @@ class EngineStatusReply(_message.Message):
     def __init__(self, project: _Optional[str] = ..., version: _Optional[str] = ..., capabilities: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class TransportRequest(_message.Message):
-    __slots__ = ("action", "bpm", "pattern")
+    __slots__ = ("action", "bpm", "pattern", "pattern_data")
     ACTION_FIELD_NUMBER: _ClassVar[int]
     BPM_FIELD_NUMBER: _ClassVar[int]
     PATTERN_FIELD_NUMBER: _ClassVar[int]
+    PATTERN_DATA_FIELD_NUMBER: _ClassVar[int]
     action: str
     bpm: float
     pattern: str
-    def __init__(self, action: _Optional[str] = ..., bpm: _Optional[float] = ..., pattern: _Optional[str] = ...) -> None: ...
+    pattern_data: PatternData
+    def __init__(self, action: _Optional[str] = ..., bpm: _Optional[float] = ..., pattern: _Optional[str] = ..., pattern_data: _Optional[_Union[PatternData, _Mapping]] = ...) -> None: ...
 
 class TransportReply(_message.Message):
     __slots__ = ("rolling",)
     ROLLING_FIELD_NUMBER: _ClassVar[int]
     rolling: bool
     def __init__(self, rolling: _Optional[bool] = ...) -> None: ...
+
+class PatternData(_message.Message):
+    __slots__ = ("name", "bar_ticks", "events")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    BAR_TICKS_FIELD_NUMBER: _ClassVar[int]
+    EVENTS_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    bar_ticks: int
+    events: _containers.RepeatedCompositeFieldContainer[PatternEvent]
+    def __init__(self, name: _Optional[str] = ..., bar_ticks: _Optional[int] = ..., events: _Optional[_Iterable[_Union[PatternEvent, _Mapping]]] = ...) -> None: ...
+
+class PatternEvent(_message.Message):
+    __slots__ = ("tick", "note", "velocity", "duration", "channel")
+    TICK_FIELD_NUMBER: _ClassVar[int]
+    NOTE_FIELD_NUMBER: _ClassVar[int]
+    VELOCITY_FIELD_NUMBER: _ClassVar[int]
+    DURATION_FIELD_NUMBER: _ClassVar[int]
+    CHANNEL_FIELD_NUMBER: _ClassVar[int]
+    tick: int
+    note: int
+    velocity: int
+    duration: int
+    channel: int
+    def __init__(self, tick: _Optional[int] = ..., note: _Optional[int] = ..., velocity: _Optional[int] = ..., duration: _Optional[int] = ..., channel: _Optional[int] = ...) -> None: ...
 
 class ListAgendaRequest(_message.Message):
     __slots__ = ()
@@ -346,5 +372,67 @@ class CloseSessionRequest(_message.Message):
     def __init__(self, session_id: _Optional[str] = ...) -> None: ...
 
 class CloseSessionReply(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class AudioChunk(_message.Message):
+    __slots__ = ("pcm16", "sample_rate")
+    PCM16_FIELD_NUMBER: _ClassVar[int]
+    SAMPLE_RATE_FIELD_NUMBER: _ClassVar[int]
+    pcm16: bytes
+    sample_rate: int
+    def __init__(self, pcm16: _Optional[bytes] = ..., sample_rate: _Optional[int] = ...) -> None: ...
+
+class ObserveSummary(_message.Message):
+    __slots__ = ("samples", "seconds")
+    SAMPLES_FIELD_NUMBER: _ClassVar[int]
+    SECONDS_FIELD_NUMBER: _ClassVar[int]
+    samples: int
+    seconds: float
+    def __init__(self, samples: _Optional[int] = ..., seconds: _Optional[float] = ...) -> None: ...
+
+class ObservationStatusRequest(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class ObservationStatusReply(_message.Message):
+    __slots__ = ("active", "rms", "peak", "onsets_per_minute", "estimated_bpm", "seconds_buffered", "last_chunk_age")
+    ACTIVE_FIELD_NUMBER: _ClassVar[int]
+    RMS_FIELD_NUMBER: _ClassVar[int]
+    PEAK_FIELD_NUMBER: _ClassVar[int]
+    ONSETS_PER_MINUTE_FIELD_NUMBER: _ClassVar[int]
+    ESTIMATED_BPM_FIELD_NUMBER: _ClassVar[int]
+    SECONDS_BUFFERED_FIELD_NUMBER: _ClassVar[int]
+    LAST_CHUNK_AGE_FIELD_NUMBER: _ClassVar[int]
+    active: bool
+    rms: float
+    peak: float
+    onsets_per_minute: float
+    estimated_bpm: float
+    seconds_buffered: float
+    last_chunk_age: float
+    def __init__(self, active: _Optional[bool] = ..., rms: _Optional[float] = ..., peak: _Optional[float] = ..., onsets_per_minute: _Optional[float] = ..., estimated_bpm: _Optional[float] = ..., seconds_buffered: _Optional[float] = ..., last_chunk_age: _Optional[float] = ...) -> None: ...
+
+class HidEvent(_message.Message):
+    __slots__ = ("kind", "a", "b", "on", "delay_ms")
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    A_FIELD_NUMBER: _ClassVar[int]
+    B_FIELD_NUMBER: _ClassVar[int]
+    ON_FIELD_NUMBER: _ClassVar[int]
+    DELAY_MS_FIELD_NUMBER: _ClassVar[int]
+    kind: int
+    a: int
+    b: int
+    on: bool
+    delay_ms: int
+    def __init__(self, kind: _Optional[int] = ..., a: _Optional[int] = ..., b: _Optional[int] = ..., on: _Optional[bool] = ..., delay_ms: _Optional[int] = ...) -> None: ...
+
+class HidRequest(_message.Message):
+    __slots__ = ("events",)
+    EVENTS_FIELD_NUMBER: _ClassVar[int]
+    events: _containers.RepeatedCompositeFieldContainer[HidEvent]
+    def __init__(self, events: _Optional[_Iterable[_Union[HidEvent, _Mapping]]] = ...) -> None: ...
+
+class HidReply(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...

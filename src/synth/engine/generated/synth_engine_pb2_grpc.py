@@ -163,6 +163,11 @@ class DelugeStub:
                 request_serializer=synth__engine__pb2.TransportRequest.SerializeToString,
                 response_deserializer=synth__engine__pb2.TransportReply.FromString,
                 _registered_method=True)
+        self.Hid = channel.unary_unary(
+                '/synth.engine.Deluge/Hid',
+                request_serializer=synth__engine__pb2.HidRequest.SerializeToString,
+                response_deserializer=synth__engine__pb2.HidReply.FromString,
+                _registered_method=True)
 
 
 class DelugeServicer:
@@ -238,6 +243,13 @@ class DelugeServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def Hid(self, request, context):
+        """HID injection (needs rch/smsysex-diag firmware): engine as operator.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_DelugeServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -290,6 +302,11 @@ def add_DelugeServicer_to_server(servicer, server):
                     servicer.Transport,
                     request_deserializer=synth__engine__pb2.TransportRequest.FromString,
                     response_serializer=synth__engine__pb2.TransportReply.SerializeToString,
+            ),
+            'Hid': grpc.unary_unary_rpc_method_handler(
+                    servicer.Hid,
+                    request_deserializer=synth__engine__pb2.HidRequest.FromString,
+                    response_serializer=synth__engine__pb2.HidReply.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -568,6 +585,33 @@ class Deluge:
             '/synth.engine.Deluge/Transport',
             synth__engine__pb2.TransportRequest.SerializeToString,
             synth__engine__pb2.TransportReply.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Hid(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/synth.engine.Deluge/Hid',
+            synth__engine__pb2.HidRequest.SerializeToString,
+            synth__engine__pb2.HidReply.FromString,
             options,
             channel_credentials,
             insecure,
@@ -1031,6 +1075,141 @@ class Harness:
             '/synth.engine.Harness/CloseSession',
             synth__engine__pb2.CloseSessionRequest.SerializeToString,
             synth__engine__pb2.CloseSessionReply.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+
+class ObserveStub:
+    """═══ Observe: the engine's ear on the room ═══
+
+    A browser (laptop/iPad via the gateway WS bridge) streams mic audio;
+    the engine keeps a rolling window and derives features — the acoustic
+    sibling of the agenda probes: did the room actually sound the way the
+    sequencer says it should?
+    """
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.ObserveAudio = channel.stream_unary(
+                '/synth.engine.Observe/ObserveAudio',
+                request_serializer=synth__engine__pb2.AudioChunk.SerializeToString,
+                response_deserializer=synth__engine__pb2.ObserveSummary.FromString,
+                _registered_method=True)
+        self.ObservationStatus = channel.unary_unary(
+                '/synth.engine.Observe/ObservationStatus',
+                request_serializer=synth__engine__pb2.ObservationStatusRequest.SerializeToString,
+                response_deserializer=synth__engine__pb2.ObservationStatusReply.FromString,
+                _registered_method=True)
+
+
+class ObserveServicer:
+    """═══ Observe: the engine's ear on the room ═══
+
+    A browser (laptop/iPad via the gateway WS bridge) streams mic audio;
+    the engine keeps a rolling window and derives features — the acoustic
+    sibling of the agenda probes: did the room actually sound the way the
+    sequencer says it should?
+    """
+
+    def ObserveAudio(self, request_iterator, context):
+        """Client-streamed PCM16LE mono audio. Sample rate is fixed for the
+        life of the stream. Ends → summary of what was ingested.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ObservationStatus(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_ObserveServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'ObserveAudio': grpc.stream_unary_rpc_method_handler(
+                    servicer.ObserveAudio,
+                    request_deserializer=synth__engine__pb2.AudioChunk.FromString,
+                    response_serializer=synth__engine__pb2.ObserveSummary.SerializeToString,
+            ),
+            'ObservationStatus': grpc.unary_unary_rpc_method_handler(
+                    servicer.ObservationStatus,
+                    request_deserializer=synth__engine__pb2.ObservationStatusRequest.FromString,
+                    response_serializer=synth__engine__pb2.ObservationStatusReply.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'synth.engine.Observe', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('synth.engine.Observe', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class Observe:
+    """═══ Observe: the engine's ear on the room ═══
+
+    A browser (laptop/iPad via the gateway WS bridge) streams mic audio;
+    the engine keeps a rolling window and derives features — the acoustic
+    sibling of the agenda probes: did the room actually sound the way the
+    sequencer says it should?
+    """
+
+    @staticmethod
+    def ObserveAudio(request_iterator,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.stream_unary(
+            request_iterator,
+            target,
+            '/synth.engine.Observe/ObserveAudio',
+            synth__engine__pb2.AudioChunk.SerializeToString,
+            synth__engine__pb2.ObserveSummary.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ObservationStatus(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/synth.engine.Observe/ObservationStatus',
+            synth__engine__pb2.ObservationStatusRequest.SerializeToString,
+            synth__engine__pb2.ObservationStatusReply.FromString,
             options,
             channel_credentials,
             insecure,

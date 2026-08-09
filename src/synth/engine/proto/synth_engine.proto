@@ -44,15 +44,34 @@ service Deluge {
   // Clock-leader transport: Start + steady 0xF8 ticks at `bpm` (the
   // device follows external clock when clock-in is enabled), Stop ends.
   rpc Transport(TransportRequest) returns (TransportReply);
+  // HID injection (needs rch/smsysex-diag firmware): engine as operator.
+  rpc Hid(HidRequest) returns (HidReply);
 }
 
 message TransportRequest {
   string action = 1;   // "start" | "stop"
   float bpm = 2;       // leader tempo; default 120 when 0
   string pattern = 3;  // "" none | "demo" — engine-sequenced on the tick grid
+  PatternData pattern_data = 4;  // wins over `pattern` when it has events
 }
 message TransportReply {
   bool rolling = 1;
+}
+
+// A groove on the engine's 24-PPQN tick grid — patterns as data, so
+// clients (and eventually harness agents) compose what the clock leader
+// plays. Loops every `bar_ticks` until transport stop.
+message PatternData {
+  string name = 1;
+  uint32 bar_ticks = 2;           // loop length in ticks (96 = one 4/4 bar)
+  repeated PatternEvent events = 3;
+}
+message PatternEvent {
+  uint32 tick = 1;      // onset within the loop [0, bar_ticks)
+  uint32 note = 2;      // 0-127; kit rows at 36+, melodic clips at 60+
+  uint32 velocity = 3;  // 1-127 (0 is the note-off encoding — rejected)
+  uint32 duration = 4;  // gate length in ticks
+  uint32 channel = 5;   // MIDI channel 0-15 (MIDI Follow ch A = 0)
 }
 
 // Sequential FSM over provisioning/work items (cyberphy converge
@@ -195,3 +214,47 @@ message SetSessionModelRequest {
 message SetSessionModelReply {}
 message CloseSessionRequest { string session_id = 1; }
 message CloseSessionReply {}
+
+// ═══ Observe: the engine's ear on the room ═══
+//
+// A browser (laptop/iPad via the gateway WS bridge) streams mic audio;
+// the engine keeps a rolling window and derives features — the acoustic
+// sibling of the agenda probes: did the room actually sound the way the
+// sequencer says it should?
+service Observe {
+  // Client-streamed PCM16LE mono audio. Sample rate is fixed for the
+  // life of the stream. Ends → summary of what was ingested.
+  rpc ObserveAudio(stream AudioChunk) returns (ObserveSummary);
+  rpc ObservationStatus(ObservationStatusRequest) returns (ObservationStatusReply);
+}
+message AudioChunk {
+  bytes pcm16 = 1;         // little-endian signed 16-bit mono samples
+  uint32 sample_rate = 2;  // Hz
+}
+message ObserveSummary {
+  uint64 samples = 1;
+  float seconds = 2;
+}
+message ObservationStatusRequest {}
+message ObservationStatusReply {
+  bool active = 1;            // capture attached and fresh (< 3s old)
+  float rms = 2;              // 0..1 over the last second
+  float peak = 3;             // 0..1 over the last second
+  float onsets_per_minute = 4;
+  float estimated_bpm = 5;    // 0 while indeterminate
+  float seconds_buffered = 6;
+  float last_chunk_age = 7;   // seconds since audio last arrived
+}
+
+// ═══ HID injection (rch/smsysex-diag firmware): the engine as operator ═══
+// Events mirror firmware HID sysex cases: 3=button 4=pad 5=encoder.
+// The engine owns the SysEx cable, so injection is engine-mediated.
+message HidEvent {
+  uint32 kind = 1;     // 3=button 4=pad 5=encoder
+  int32 a = 2;         // x | x | encoder index
+  int32 b = 3;         // y | y | signed detents
+  bool on = 4;         // press (true) / release — button & pad only
+  uint32 delay_ms = 5; // pause after this event (gesture pacing)
+}
+message HidRequest { repeated HidEvent events = 1; }
+message HidReply {}

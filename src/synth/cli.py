@@ -77,13 +77,92 @@ def _cmd_deluge_cc(client: GrpcEngineClient, args) -> int:
 
 
 def _cmd_deluge_transport(client: GrpcEngineClient, args) -> int:
-    rolling = client.transport(args.transport_action, args.bpm, args.pattern)
+    groove = None
+    bpm = args.bpm
+    if getattr(args, "groove", None):
+        with open(args.groove) as f:
+            groove = json.load(f)
+        if not bpm:
+            bpm = groove.get("bpm", 0.0)  # file tempo unless --bpm overrides
+    rolling = client.transport(args.transport_action, bpm, args.pattern, groove)
     if args.transport_action == "start":
-        seq = f" · sequencing '{args.pattern}'" if args.pattern else ""
-        print(f"transport rolling — engine is clock leader @ {args.bpm or 120:g} BPM{seq}")
+        if groove is not None:
+            bars = groove.get("bar_ticks", 96) / 96
+            seq = (f" · groove '{groove.get('name', args.groove)}' "
+                   f"({len(groove.get('events', []))} events, {bars:g} bars)")
+        else:
+            seq = f" · sequencing '{args.pattern}'" if args.pattern else ""
+        print(f"transport rolling — engine is clock leader @ {bpm or 120:g} BPM{seq}")
     else:
         print("transport stopped")
     return 0 if (rolling == (args.transport_action == "start")) else 1
+
+
+def _cmd_observe_status(client: GrpcEngineClient, as_json: bool) -> int:
+    s = client.observation_status()
+    if as_json:
+        print(json.dumps({
+            "active": s.active, "rms": s.rms, "peak": s.peak,
+            "onsets_per_minute": s.onsets_per_minute,
+            "estimated_bpm": s.estimated_bpm,
+            "seconds_buffered": s.seconds_buffered,
+            "last_chunk_age": s.last_chunk_age,
+        }))
+        return 0
+    if not s.active:
+        print("ear: no capture attached (open /observe in a browser on the LAN)")
+        return 1
+    bpm = f"{s.estimated_bpm:g} BPM heard" if s.estimated_bpm else "tempo: listening…"
+    print(f"ear: live · rms {s.rms:.3f} · peak {s.peak:.3f} · "
+          f"{s.onsets_per_minute:g} onsets/min · {bpm} · "
+          f"{s.seconds_buffered:g}s buffered")
+    return 0
+
+
+def _cmd_deluge_hid(client: GrpcEngineClient, args) -> int:
+    from synth.engine.hid import BUTTONS, ENCODERS
+    if args.hid_action == "press":
+        if args.button not in BUTTONS:
+            print(f"unknown button {args.button!r}; one of: {', '.join(sorted(BUTTONS))}",
+                  file=sys.stderr)
+            return 1
+        x, y = BUTTONS[args.button]
+        client.hid([(3, x, y, True, args.hold), (3, x, y, False, 0)])
+        print(f"pressed [{args.button}] ({args.hold}ms)")
+    elif args.hid_action == "pad":
+        client.hid([(4, args.pad_x, args.pad_y, True, args.hold),
+                    (4, args.pad_x, args.pad_y, False, 0)])
+        print(f"tapped pad ({args.pad_x},{args.pad_y})")
+    else:
+        client.hid([(5, ENCODERS[args.encoder], args.detents, False, 0)])
+        print(f"turned {args.encoder} {args.detents:+d}")
+    return 0
+
+
+def _cmd_deluge_fs(client: GrpcEngineClient, args, as_json: bool) -> int:
+    if args.fs_action == "ls":
+        reply = client.fs_dir(args.fs_path)
+        if as_json:
+            print(json.dumps([{"name": e.name, "dir": e.is_dir, "size": e.size}
+                              for e in reply.entries]))
+            return 0
+        for e in sorted(reply.entries, key=lambda e: (not e.is_dir, e.name.lower())):
+            kind = "<dir>" if e.is_dir else f"{e.size:>9}"
+            print(f"{kind}  {e.name}")
+        print(f"({len(reply.entries)} entries in {args.fs_path})")
+        return 0
+    # cat
+    sink = open(args.out, "wb") if args.out else sys.stdout.buffer
+    total = 0
+    try:
+        for block in client.fs_read(args.fs_path):
+            sink.write(block)
+            total += len(block)
+    finally:
+        if args.out:
+            sink.close()
+            print(f"{args.fs_path} -> {args.out} ({total} bytes)")
+    return 0
 
 
 _STATE_GLYPH = {"satisfied": "✓", "pending": "○", "unverified": "◔", "blocked": "✗"}
@@ -138,6 +217,8 @@ def main() -> int:
 
     engine = sub.add_parser("engine").add_subparsers(dest="action", required=True)
     engine.add_parser("status")
+    observe = sub.add_parser("observe").add_subparsers(dest="action", required=True)
+    observe.add_parser("status")
 
     deluge = sub.add_parser("deluge").add_subparsers(dest="action", required=True)
     deluge.add_parser("status")
@@ -159,6 +240,24 @@ def main() -> int:
     transport.add_argument("transport_action", choices=["start", "stop"])
     transport.add_argument("--bpm", type=float, default=0.0)
     transport.add_argument("--pattern", default="", choices=["", "demo"])
+    transport.add_argument("--groove", help="JSON groove file (see grooves/)")
+    hid = deluge.add_parser("hid").add_subparsers(dest="hid_action", required=True)
+    press = hid.add_parser("press")
+    press.add_argument("button")
+    press.add_argument("--hold", type=int, default=80, help="ms between press and release")
+    pad = hid.add_parser("pad")
+    pad.add_argument("pad_x", type=int)
+    pad.add_argument("pad_y", type=int)
+    pad.add_argument("--hold", type=int, default=80)
+    turn = hid.add_parser("turn")
+    turn.add_argument("encoder", choices=["scroll-y", "scroll-x", "tempo", "select"])
+    turn.add_argument("detents", type=int)
+    fs = deluge.add_parser("fs").add_subparsers(dest="fs_action", required=True)
+    fs_ls = fs.add_parser("ls")
+    fs_ls.add_argument("fs_path", nargs="?", default="/")
+    fs_cat = fs.add_parser("cat")
+    fs_cat.add_argument("fs_path")
+    fs_cat.add_argument("-o", "--out", help="write to file instead of stdout")
 
     agenda = sub.add_parser("agenda").add_subparsers(dest="action", required=False)
     probe = agenda.add_parser("probe")
@@ -174,6 +273,8 @@ def main() -> int:
         with GrpcEngineClient() as client:
             if args.domain == "engine":
                 return _cmd_engine_status(client, as_json)
+            if args.domain == "observe":
+                return _cmd_observe_status(client, as_json)
             if args.domain == "agenda":
                 return _cmd_agenda(client, args, as_json)
             if args.action == "status":
@@ -188,10 +289,18 @@ def main() -> int:
                 return _cmd_deluge_cc(client, args)
             if args.action == "transport":
                 return _cmd_deluge_transport(client, args)
+            if args.action == "hid":
+                return _cmd_deluge_hid(client, args)
+            if args.action == "fs":
+                return _cmd_deluge_fs(client, args, as_json)
             return _cmd_deluge_screen(client, args.follow, as_json)
     except grpc.RpcError as err:
-        print(f"engine unreachable: {err.code().name} — is synth-engine running?",
-              file=sys.stderr)
+        detail = err.details() or ""
+        if err.code() == grpc.StatusCode.UNAVAILABLE and not detail.startswith("smsysex"):
+            print("engine unreachable: UNAVAILABLE — is synth-engine running?",
+                  file=sys.stderr)
+        else:
+            print(f"{err.code().name}: {detail}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         return 130

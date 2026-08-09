@@ -21,6 +21,25 @@ class GrpcEngineClient:
         self._engine = pb_grpc.SynthEngineStub(self._channel)
         self._deluge = pb_grpc.DelugeStub(self._channel)
         self._agenda = pb_grpc.AgendaStub(self._channel)
+        self._observe = pb_grpc.ObserveStub(self._channel)
+
+    def observation_status(self, timeout: float = 5.0) -> pb.ObservationStatusReply:
+        return self._observe.ObservationStatus(
+            pb.ObservationStatusRequest(), timeout=timeout)
+
+    def hid(self, events: list[tuple], timeout: float = 30.0) -> None:
+        """events: (kind, a, b, on, delay_ms) — 3=button 4=pad 5=encoder."""
+        request = pb.HidRequest()
+        for kind, a, b, on, delay_ms in events:
+            request.events.add(kind=kind, a=a, b=b, on=on, delay_ms=delay_ms)
+        self._deluge.Hid(request, timeout=timeout)
+
+    def fs_dir(self, path: str, timeout: float = 120.0) -> pb.FsDirReply:
+        return self._deluge.FsDir(pb.FsDirRequest(path=path), timeout=timeout)
+
+    def fs_read(self, path: str) -> Iterator[bytes]:
+        for chunk in self._deluge.FsRead(pb.FsReadRequest(path=path)):
+            yield chunk.data
 
     def engine_status(self, timeout: float = 5.0) -> pb.EngineStatusReply:
         return self._engine.EngineStatus(pb.EngineStatusRequest(), timeout=timeout)
@@ -39,11 +58,17 @@ class GrpcEngineClient:
                               timeout=timeout)
 
     def transport(self, action: str, bpm: float = 0.0, pattern: str = "",
-                  timeout: float = 5.0) -> bool:
-        reply = self._deluge.Transport(
-            pb.TransportRequest(action=action, bpm=bpm, pattern=pattern),
-            timeout=timeout,
-        )
+                  groove: dict | None = None, timeout: float = 5.0) -> bool:
+        request = pb.TransportRequest(action=action, bpm=bpm, pattern=pattern)
+        if groove is not None:
+            request.pattern_data.name = groove.get("name", "")
+            request.pattern_data.bar_ticks = groove.get("bar_ticks", 96)
+            for e in groove.get("events", []):
+                request.pattern_data.events.add(
+                    tick=e["tick"], note=e["note"], velocity=e.get("vel", 96),
+                    duration=e.get("dur", 6), channel=e.get("ch", 0),
+                )
+        reply = self._deluge.Transport(request, timeout=timeout)
         return reply.rolling
 
     def list_agenda(self, timeout: float = 5.0) -> pb.ListAgendaReply:

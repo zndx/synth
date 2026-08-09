@@ -10,6 +10,7 @@ const { Text } = Typography;
 const NAV_ITEMS = [
   { path: "/agenda", label: "Agenda" },
   { path: "/deluge", label: "Deluge" },
+  { path: "/observe", label: "Observe" },
   { path: "/terminal", label: "Terminal" },
   { path: "/lineup", label: "Lineup" },
 ];

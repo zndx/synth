@@ -89,11 +89,25 @@ in
   # the root cert once per device. :8392 tls -> gateway :8391.
   services.caddy = {
     enable = true;
+    # No ACME issuer: the module's default `ca` (Let's Encrypt) injects a
+    # second catch-all TLS automation policy alongside local_certs, which
+    # caddy rejects at load ("automation policy … will never be used").
+    ca = null;
     config = ''
       {
         local_certs
+        # No :80 redirect listener — unprivileged port bind fails, and LAN
+        # clients are pointed at https://host:8392 directly.
+        auto_https disable_redirects
+        # Browsers hitting the raw IP send no SNI (RFC 6066 forbids IP
+        # literals there); without this, cert selection fails with a bare
+        # "tls internal error" alert. Names the IP-SAN cert below.
+        default_sni 192.168.1.55
       }
-      :8392 {
+      # Host-less ":8392" left certs to on-demand SNI issuance, which
+      # no-SNI IP clients can never trigger. Named hosts pre-mint certs
+      # at startup — including an IP-SAN cert for the LAN address.
+      localhost:8392, 127.0.0.1:8392, 192.168.1.55:8392, tinybox:8392, tinybox.lan:8392 {
         tls internal
         reverse_proxy 127.0.0.1:8391
       }
@@ -159,9 +173,14 @@ in
   };
 
   # Engine first, gateway after it reports healthy. The engine needs the
-  # audio group for /dev/snd rawmidi (usermod applied 2026-08-04; fresh
-  # login shells have it).
-  processes.synth-engine.exec = "uv run synth-engine";
+  # audio group for /dev/snd rawmidi. `devenv up -d` daemonization resets
+  # the primary gid to the passwd default, and any shell predating the
+  # 2026-08-04 usermod lacks audio in its supplementary set — so the
+  # process wraps itself in sg (setgid-root; works from any ancestry as
+  # long as rch is a DB member of audio) rather than trusting the caller.
+  # /usr/bin/sg absolute: the host's setgid shadow-utils binary — a nix
+  # copy couldn't be setgid, and the devenv PATH may not reach /usr/bin.
+  processes.synth-engine.exec = "/usr/bin/sg audio -c 'exec uv run synth-engine'";
   processes.gateway = {
     exec = "uv run synth-gateway";
     process-compose = {

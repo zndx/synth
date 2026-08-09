@@ -12,11 +12,15 @@ reports `unverified` with its evidence string; it never fakes satisfied.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from synth.engine import transport as dt
+
+if TYPE_CHECKING:
+    from synth.engine.observe import RoomObserver
 
 # Engine restarts must not wipe provisioning attestations/evidence.
 _STATE_FILE = Path(__file__).resolve().parents[3] / "build" / "agenda_state.json"
@@ -65,8 +69,34 @@ def _probe_follow(transport: dt.DelugeTransport) -> tuple[str, str]:
     )
 
 
+def _probe_channel_voice(transport: dt.DelugeTransport, observer: "RoomObserver | None",
+                         wire_ch: int, note: int) -> tuple[str, str]:
+    """Play one note on a channel and ask the ROOM whether a voice
+    answered — the acoustic sibling of the CC/clock probes. Also
+    characterizes the voice (percussive vs sustained) from the decay."""
+    if observer is None:
+        return UNVERIFIED, "no ear wired into the engine"
+    if not observer.status()["active"]:
+        return UNVERIFIED, "ear not attached — share a mic on /observe first"
+    floor = observer.status()["peak"]
+    transport.send(bytes([0x90 | wire_ch, note, 120]), 0)
+    time.sleep(0.12)
+    transport.send(bytes([0x90 | wire_ch, note, 0]), 0)
+    time.sleep(0.5)
+    peak = observer.status()["peak"]
+    time.sleep(0.7)
+    tail = observer.status()["rms"]
+    if peak > max(floor * 3, floor + 0.004):
+        character = "percussive" if tail < peak * 0.35 else "sustained"
+        return SATISFIED, (f"device ch{wire_ch + 1} answered note {note} — {character} "
+                           f"(peak {peak:.4f} over floor {floor:.4f})")
+    return UNVERIFIED, (f"no voice on device ch{wire_ch + 1} "
+                        f"(peak {peak:.4f}, floor {floor:.4f}) — clip missing or unbound")
+
+
 class AgendaRegistry:
-    def __init__(self, transport: dt.DelugeTransport) -> None:
+    def __init__(self, transport: dt.DelugeTransport,
+                 observer: "RoomObserver | None" = None) -> None:
         self.items: list[AgendaEntry] = [
             AgendaEntry(
                 id="midi-follow-channel-a",
@@ -95,6 +125,104 @@ class AgendaRegistry:
                 kind="manual",
                 target=["SETTINGS", "MIDI", "CLOCK", "INPUT"],
                 probe=lambda: _probe_clock(transport),
+            ),
+            # ── Kit-selection flow (2026-08-09): three voices, then the
+            # song the Deluge keeps. Acoustic probes verify by ear.
+            AgendaEntry(
+                id="kit-clip",
+                title="Create a kit clip (drums live here)",
+                detail=(
+                    "In song view: create a new clip and make it a KIT clip "
+                    "(clip type button). Leave it the active clip. The probe "
+                    "plays row 36 and asks the room whether a percussive "
+                    "voice answers."
+                ),
+                kind="manual",
+                target=[],
+                probe=lambda: _probe_channel_voice(transport, observer, 0, 36),
+            ),
+            AgendaEntry(
+                id="kit-browser",
+                title="Open the kit load browser",
+                detail=(
+                    "With the kit clip active: press LOAD so the preset "
+                    "browser shows a kit name on the display. From here the "
+                    "ENGINE drives — it steps presets with the select knob, "
+                    "auditions each by tapping pads, and scores them by ear "
+                    "against the Hearing Damage palette."
+                ),
+                kind="manual",
+                target=[],
+            ),
+            AgendaEntry(
+                id="kit-audition",
+                title="Engine auditions kits by ear",
+                detail=(
+                    "Automated: select-knob steps, pad taps, mic listening. "
+                    "Scores decay/brightness/dryness per preset; produces a "
+                    "ranked shortlist as evidence. Target profile: dry "
+                    "chesty kick, tight no-ring snare, close crisp hats."
+                ),
+                kind="auto",
+                target=[],
+            ),
+            AgendaEntry(
+                id="kit-bless",
+                title="Bless the winning kit",
+                detail=(
+                    "Human veto point: the engine names its pick with "
+                    "runner-ups; you approve (it presses confirm) or call a "
+                    "different winner from the shortlist."
+                ),
+                kind="approval",
+                target=[],
+            ),
+            AgendaEntry(
+                id="bass-clip",
+                title="Bass clip ready (select it, then probe)",
+                detail=(
+                    "Follow routing does the work: SELECT the bass clip so "
+                    "it is active, then probe — a low note via Follow must "
+                    "answer. Record passes run one clip at a time, so no "
+                    "channel bind is needed."
+                ),
+                kind="manual",
+                target=[],
+                probe=lambda: _probe_channel_voice(transport, observer, 0, 38),
+            ),
+            AgendaEntry(
+                id="pad-clip",
+                title="Pad clip ready (select it, then probe)",
+                detail=(
+                    "Same flow: SELECT the pad clip so it is active, then "
+                    "probe — a sustained mid tone via Follow must answer."
+                ),
+                kind="manual",
+                target=[],
+                probe=lambda: _probe_channel_voice(transport, observer, 0, 58),
+            ),
+            AgendaEntry(
+                id="record-takes",
+                title="Record the takes into the clips",
+                detail=(
+                    "Per instrument: arm record, launch the clip, engine "
+                    "performs the verse take (grooves/take-verse-*.json) "
+                    "locked to its clock. The clip captures real notes."
+                ),
+                kind="manual",
+                target=[],
+            ),
+            AgendaEntry(
+                id="save-song",
+                title="SAVE — the Deluge keeps the song",
+                detail=(
+                    "The engine presses SAVE over HID; the device serializes "
+                    "the song (captured notes + full instrument definitions) "
+                    "to the card. Acceptance: reload it later and press play "
+                    "with the engine silent — the room plays our composition."
+                ),
+                kind="approval",
+                target=[],
             ),
         ]
         self._restore()

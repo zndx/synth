@@ -79,13 +79,16 @@ def parse_7seg(reply: bytes) -> list[int] | None:
     return unpack_7seg(packed)
 
 
-# One-bar demo pattern on the engine's own tick grid (24 PPQN, 96-tick
-# bar): (tick_in_bar, note, velocity, duration_ticks) on channel 1.
+# Pattern events on the engine's own tick grid (24 PPQN, 96 ticks per
+# 4/4 bar): (tick_in_loop, note, velocity, duration_ticks, channel).
 # Kit rows sit at 36+ (MIDI Follow root); 60+ reaches melodic clips.
-DEMO_PATTERN: list[tuple[int, int, int, int]] = [
-    (0, 36, 110, 10), (24, 36, 96, 10), (48, 36, 110, 10), (72, 36, 96, 10),
-    (12, 38, 70, 6), (36, 38, 70, 6), (60, 38, 70, 6), (84, 38, 84, 6),
-    (0, 60, 80, 20), (24, 63, 80, 20), (48, 67, 80, 20), (72, 70, 80, 44),
+PatternEvents = list[tuple[int, int, int, int, int]]
+
+# One-bar demo pattern, channel 0 (MIDI Follow ch A).
+DEMO_PATTERN: PatternEvents = [
+    (0, 36, 110, 10, 0), (24, 36, 96, 10, 0), (48, 36, 110, 10, 0), (72, 36, 96, 10, 0),
+    (12, 38, 70, 6, 0), (36, 38, 70, 6, 0), (60, 38, 70, 6, 0), (84, 38, 84, 6, 0),
+    (0, 60, 80, 20, 0), (24, 63, 80, 20, 0), (48, 67, 80, 20, 0), (72, 70, 80, 44, 0),
 ]
 
 
@@ -99,18 +102,21 @@ class ClockLeader:
         self._cable = cable
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
-        self._pattern: list[tuple[int, int, int, int]] = []
+        self._pattern: PatternEvents = []
+        self._bar_ticks = 96
 
     @property
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def start(self, bpm: float, pattern: list[tuple[int, int, int, int]] | None = None) -> bool:
+    def start(self, bpm: float, pattern: PatternEvents | None = None,
+              bar_ticks: int = 96) -> bool:
         self.stop()
         card = find_deluge_card()
         if card is None:
             return False
         self._pattern = pattern or []
+        self._bar_ticks = max(1, bar_ticks)
         self._stop.clear()
         self._thread = threading.Thread(
             target=self._run, args=(card, bpm), daemon=True
@@ -133,31 +139,39 @@ class ClockLeader:
             fd = os.open(f"/dev/snd/midiC{card}D0", os.O_WRONLY)
         finally:
             os.close(ctl)
+        channels = {ch for *_, ch in self._pattern} or {0}
         try:
+            # Flush before starting: an unclean predecessor (engine kill
+            # mid-roll) may have left notes sounding — the drone bug.
+            for ch in channels:
+                os.write(fd, bytes([0xB0 | ch, 123, 0]))  # all notes off
+                os.write(fd, bytes([0xB0 | ch, 120, 0]))  # all sound off
             os.write(fd, bytes([0xFA]))
             next_tick = time.monotonic()
             tick = 0
-            pending_offs: list[tuple[int, int]] = []  # (off_tick, note)
+            pending_offs: list[tuple[int, int, int]] = []  # (off_tick, note, channel)
             while not self._stop.is_set():
                 os.write(fd, bytes([0xF8]))
-                bar_tick = tick % 96
-                for on_tick, note, velocity, duration in self._pattern:
+                bar_tick = tick % self._bar_ticks
+                for on_tick, note, velocity, duration, channel in self._pattern:
                     if bar_tick == on_tick:
-                        os.write(fd, bytes([0x90, note, velocity]))
-                        pending_offs.append((tick + duration, note))
+                        os.write(fd, bytes([0x90 | channel, note, velocity]))
+                        pending_offs.append((tick + duration, note, channel))
                 if pending_offs:
-                    due = [n for t, n in pending_offs if t <= tick]
+                    due = [(n, c) for t, n, c in pending_offs if t <= tick]
                     if due:
-                        for note in due:
-                            os.write(fd, bytes([0x90, note, 0]))
-                        pending_offs = [(t, n) for t, n in pending_offs if t > tick]
+                        for note, channel in due:
+                            os.write(fd, bytes([0x90 | channel, note, 0]))
+                        pending_offs = [(t, n, c) for t, n, c in pending_offs if t > tick]
                 tick += 1
                 next_tick += interval
                 delay = next_tick - time.monotonic()
                 if delay > 0:
                     time.sleep(delay)
-            for _, note in pending_offs:
-                os.write(fd, bytes([0x90, note, 0]))
+            for _, note, channel in pending_offs:
+                os.write(fd, bytes([0x90 | channel, note, 0]))
+            for ch in channels:
+                os.write(fd, bytes([0xB0 | ch, 123, 0]))
             os.write(fd, bytes([0xFC]))
         except OSError:
             pass
@@ -182,7 +196,11 @@ class DelugeTransport:
             os.close(ctl)
 
     def transact(self, request: bytes, reply_prefix: bytes,
-                 timeout: float = 2.0) -> bytes | None:
+                 timeout: float = 2.0, complete=None) -> bytes | None:
+        """One request/reply exchange. Default completion: reply_prefix
+        followed by an F7 anywhere in the accumulated bytes. Pass
+        `complete(buf) -> bool` when the wanted frame needs a stronger
+        test (e.g. smsysex JSON replies amid other sysex traffic)."""
         card = find_deluge_card()
         if card is None:
             return None
@@ -202,6 +220,10 @@ class DelugeTransport:
                     try:
                         reply += os.read(fd, 4096)
                     except BlockingIOError:
+                        continue
+                    if complete is not None:
+                        if complete(bytes(reply)):
+                            return bytes(reply)
                         continue
                     idx = reply.find(reply_prefix)
                     if idx >= 0 and 0xF7 in reply[idx:]:
@@ -276,3 +298,263 @@ class DelugeTransport:
     def seven_seg(self) -> list[int] | None:
         reply = self.transact(SEVENSEG_REQUEST, SEVENSEG_REPLY_PREFIX)
         return parse_7seg(reply) if reply else None
+
+
+# ─── smsysex: JSON filesystem RPC over the SysEx cable ───────────────
+# Protocol (firmware storage/smsysex.cpp @ our build):
+#   request: F0 00 21 7B 01 04 <seq> <ascii json> [00 <packed>] F7
+#   reply:   F0 00 21 7B 01 05 <seq> <ascii json> [00 <packed>] F7
+# seq = (sid << 3) | msgid; a "session" op grants sid and the seq range.
+# Binary blocks pack 7 data bytes into 8 wire bytes (leading high-bits
+# byte). Constraints: 1024-byte blocks, 25 dir entries/page, 4 handles.
+
+import json as _json
+
+SYSEX_JSON_HDR = bytes([0xF0, 0x00, 0x21, 0x7B, 0x01, 0x04])
+SYSEX_DELUGE_HDR = bytes([0xF0, 0x00, 0x21, 0x7B, 0x01])
+# Replies arrive as command 5 (JsonReply, seq echoed) OR command 4 with
+# seq 0 — the firmware's "device-initiated" path, used e.g. for session
+# grants (smsysex.cpp startDirect vs startReply).
+JSON_REPLY_COMMANDS = (0x04, 0x05)
+FS_BLOCK = 1024
+# Doc says 25 entries/page. Empirically (2026-08-08, v1.3.0-dev build)
+# the ceiling is on reply BYTES, not entries: /SONGS answers at 5 lines
+# and goes silent at 6, while short-named root listed 20 fine. Start
+# small; dir() halves further on silence.
+FS_DIR_PAGE = 5
+FATFS_ERRORS = {
+    0: "OK", 1: "disk error", 2: "internal error", 3: "drive not ready",
+    4: "file not found", 5: "path not found", 6: "invalid path name",
+    7: "access denied or directory full", 8: "already exists",
+    9: "invalid file/dir object", 10: "write protected", 11: "invalid drive",
+    12: "volume not mounted", 13: "no FAT filesystem", 14: "mkfs aborted",
+    15: "timeout", 16: "file locked", 17: "out of memory",
+    18: "too many open files", 19: "invalid parameter",
+}
+
+
+class DelugeFsError(RuntimeError):
+    def __init__(self, op: str, err: int | None = None, detail: str = ""):
+        self.err = err
+        reason = detail or (FATFS_ERRORS.get(err, f"error {err}") if err is not None
+                            else "no reply (device detached or SysEx busy)")
+        super().__init__(f"smsysex {op}: {reason}")
+
+
+def pack_7bit(data: bytes) -> bytes:
+    out = bytearray()
+    for i in range(0, len(data), 7):
+        group = data[i:i + 7]
+        hi = 0
+        body = bytearray()
+        for j, b in enumerate(group):
+            if b & 0x80:
+                hi |= 1 << j
+            body.append(b & 0x7F)
+        out.append(hi)
+        out += body
+    return bytes(out)
+
+
+def unpack_7bit(wire: bytes) -> bytes:
+    out = bytearray()
+    for i in range(0, len(wire), 8):
+        group = wire[i:i + 8]
+        if not group:
+            break
+        hi = group[0]
+        for j, b in enumerate(group[1:]):
+            out.append(b | 0x80 if hi & (1 << j) else b)
+    return bytes(out)
+
+
+class SmSysex:
+    """One JSON-RPC conversation with the device's filesystem service.
+
+    Serialized by DelugeTransport's lock underneath; sessions are cheap
+    and re-established lazily after any framing failure.
+    """
+
+    def __init__(self, transport: DelugeTransport) -> None:
+        self._transport = transport
+        self._seq_range: tuple[int, int] = (1, 7)   # pre-session: sid 0
+        self._seq_next = 1
+        self._session = False
+
+    def _take_seq(self) -> int:
+        lo, hi = self._seq_range
+        seq = self._seq_next
+        self._seq_next = lo if seq >= hi else seq + 1
+        return seq
+
+    @staticmethod
+    def _iter_json_frames(raw: bytes):
+        """Yield (seq, body) for every complete JSON sysex frame."""
+        scan = 0
+        while True:
+            idx = raw.find(SYSEX_DELUGE_HDR, scan)
+            if idx < 0 or idx + 6 >= len(raw):
+                return
+            end = raw.find(0xF7, idx)
+            if end < 0:
+                return
+            if raw[idx + 5] in JSON_REPLY_COMMANDS:
+                yield raw[idx + 6], raw[idx + len(SYSEX_DELUGE_HDR) + 2:end]
+            scan = end + 1
+
+    @classmethod
+    def _find_reply(cls, raw: bytes, seq: int) -> bytes | None:
+        """The real reply for OUR request: seq must match (late replies
+        from prior transactions land on the next fresh fd — the source
+        of the phantom 'alternating failures' of 2026-08-08), and the
+        firmware's diagnostic ^stage frames don't count. Session grants
+        reply device-initiated with seq 0, so those match any seq."""
+        for frame_seq, body in cls._iter_json_frames(raw):
+            if frame_seq not in (seq, 0):
+                continue
+            if body.lstrip()[:9] == b'{"^stage"':
+                continue
+            return body
+        return None
+
+    def _rpc(self, op: str, obj: dict, payload: bytes | None = None,
+             timeout: float = 6.0) -> tuple[dict, bytes]:
+        # Generous default: the firmware defers smsysex behind SD/audio
+        # work (handleNextSysEx bails while currentlyAccessingCard).
+        # A device REBOOT invalidates our session and the firmware drops
+        # unknown-session messages silently — so every non-session op
+        # re-handshakes lazily whenever the session flag has dropped.
+        if op != "session":
+            self._ensure_session()
+        body = _json.dumps(obj, separators=(",", ":")).encode("ascii")
+        frame = None
+        for attempt in range(3):
+            # Every op here is idempotent and the seq matcher discards
+            # stale late replies, so retrying through the device's
+            # latency spikes is safe. Fresh seq per attempt.
+            seq = self._take_seq()
+            msg = SYSEX_JSON_HDR + bytes([seq]) + body
+            if payload is not None:
+                msg += b"\x00" + pack_7bit(payload)
+            msg += b"\xF7"
+            raw = self._transport.transact(
+                msg, SYSEX_DELUGE_HDR, timeout,
+                complete=lambda buf, s=seq: self._find_reply(buf, s) is not None)
+            if raw is not None:
+                frame = self._find_reply(raw, seq)
+                if frame is not None:
+                    break
+        if frame is None:
+            self._session = False
+            raise DelugeFsError(op)
+        sep = frame.find(0)
+        json_part = frame[:sep] if sep >= 0 else frame
+        data = unpack_7bit(frame[sep + 1:]) if sep >= 0 else b""
+        try:
+            reply = _json.loads(json_part.decode("ascii"))
+        except ValueError as exc:
+            raise DelugeFsError(op, detail=f"unparseable reply: {exc}") from exc
+        return reply, data
+
+    def _ensure_session(self) -> None:
+        if self._session:
+            return
+        reply, _ = self._rpc("session", {"session": {"tag": "synth"}})
+        body = reply.get("^session", {})
+        lo = body.get("midMin")
+        hi = body.get("midMax")
+        if isinstance(lo, int) and isinstance(hi, int) and 0 < lo <= hi <= 0x7F:
+            self._seq_range = (lo, hi)
+            self._seq_next = lo
+        self._session = True
+
+    @staticmethod
+    def _check(op: str, body: dict) -> dict:
+        err = body.get("err", 0)
+        if err:
+            raise DelugeFsError(op, err)
+        return body
+
+    def dir(self, path: str) -> list[dict]:
+        entries: list[dict] = []
+        offset = 0
+        lines = FS_DIR_PAGE
+        while True:
+            try:
+                reply, _ = self._rpc("dir", {"dir": {
+                    "path": path or "/", "offset": offset, "lines": lines}})
+            except DelugeFsError:
+                if lines > 1:
+                    lines = max(1, lines // 2)  # long names → smaller pages
+                    continue  # _rpc re-handshakes the dropped session
+                raise
+            body = self._check("dir", reply.get("^dir", {}))
+            page = body.get("list", [])
+            entries.extend(page)
+            if len(page) < lines:
+                return entries
+            offset += len(page)
+
+    def read_file(self, path: str):
+        """Yield the file's bytes in device-sized blocks."""
+        self._ensure_session()
+        reply, _ = self._rpc("open", {"open": {"path": path, "write": 0}})
+        body = self._check("open", reply.get("^open", {}))
+        fid, size = body["fid"], body.get("size", 0)
+        try:
+            addr = 0
+            while addr < size:
+                want = min(FS_BLOCK, size - addr)
+                for attempt in range(4):
+                    try:
+                        reply, data = self._rpc("read", {"read": {
+                            "fid": fid, "addr": addr, "size": want}}, timeout=6.0)
+                        break
+                    except DelugeFsError:
+                        # Latency spike — the seq matcher discards the
+                        # late reply as stale, so a clean retry is safe.
+                        if attempt == 3:
+                            raise
+                        self._session = True  # session is fine; op lagged
+                rbody = self._check("read", reply.get("^read", {}))
+                got = rbody.get("size", len(data))
+                if got == 0:
+                    break
+                yield data[:got]
+                addr += got
+        finally:
+            self._rpc("close", {"close": {"fid": fid}})
+
+    def write_file(self, path: str, chunks) -> int:
+        self._ensure_session()
+        reply, _ = self._rpc("open", {"open": {"path": path, "write": 1}})
+        body = self._check("open", reply.get("^open", {}))
+        fid = body["fid"]
+        written = 0
+        try:
+            buffer = bytearray()
+            done = False
+            chunk_iter = iter(chunks)
+            while not done:
+                while len(buffer) < FS_BLOCK and not done:
+                    try:
+                        buffer += next(chunk_iter)
+                    except StopIteration:
+                        done = True
+                block = bytes(buffer[:FS_BLOCK])
+                del buffer[:FS_BLOCK]
+                if not block:
+                    break
+                reply, _ = self._rpc("write", {"write": {
+                    "fid": fid, "addr": written, "size": len(block)}},
+                    payload=block, timeout=5.0)
+                self._check("write", reply.get("^write", {}))
+                written += len(block)
+        finally:
+            self._rpc("close", {"close": {"fid": fid}})
+        return written
+
+    def op(self, name: str, args: dict) -> None:
+        self._ensure_session()
+        reply, _ = self._rpc(name, {name: args})
+        self._check(name, reply.get(f"^{name}", {}))

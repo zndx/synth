@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 from pathlib import Path
 
 import grpc
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -147,6 +148,165 @@ async def ws_screen(ws: WebSocket) -> None:
         pass
     finally:
         _relay.detach(ws)
+
+
+_REFERENCE_DIR = Path(__file__).resolve().parents[3] / "build" / "reference"
+
+_UPLOAD_FORM = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
+<title>synth · reference drop</title>
+<body style="font-family:system-ui;background:#0b0d10;color:#e6e8ea;display:flex;
+flex-direction:column;align-items:center;gap:24px;padding-top:15vh">
+<h2 style="margin:0">reference drop</h2>
+<p style="color:#9aa0a6;max-width:32ch;text-align:center">Song / kit / synth
+XML from the SD card → engine's study pile (build/reference/).</p>
+<form method=post enctype=multipart/form-data
+  style="display:flex;flex-direction:column;gap:16px;align-items:center">
+<input type=file name=files multiple
+  style="color:#e6e8ea;border:1px solid #2a2e33;border-radius:8px;padding:12px">
+<button style="background:#4ec491;color:#08100c;border:0;border-radius:8px;
+padding:12px 28px;font-size:16px">upload</button></form></body>"""
+
+
+@app.get("/upload")
+async def upload_form():
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(_UPLOAD_FORM)
+
+
+@app.post("/upload")
+async def upload_files(request: Request):
+    from fastapi.responses import HTMLResponse
+    form = await request.form()
+    _REFERENCE_DIR.mkdir(parents=True, exist_ok=True)
+    saved = []
+    for item in form.getlist("files"):
+        name = Path(getattr(item, "filename", "") or "unnamed").name
+        data = await item.read()
+        (_REFERENCE_DIR / name).write_bytes(data)
+        saved.append(f"{name} ({len(data)} bytes)")
+    listing = "".join(f"<li>{s}</li>" for s in saved)
+    return HTMLResponse(
+        f"<body style='font-family:system-ui;background:#0b0d10;color:#e6e8ea;"
+        f"padding:24px'><h3>received</h3><ul>{listing}</ul>"
+        f"<a href='/upload' style='color:#4ec491'>more</a></body>")
+
+
+_FIRMWARE_BIN = (Path(__file__).resolve().parents[3]
+                 / "components" / "oss-deluge" / "build" / "Release" / "deluge.bin")
+
+
+@app.get("/firmware")
+async def firmware_download():
+    """The latest locally-built firmware, ready for the SD flash ritual."""
+    if not _FIRMWARE_BIN.is_file():
+        return {"error": "no build at components/oss-deluge/build/Release/deluge.bin"}
+    return FileResponse(_FIRMWARE_BIN, filename="deluge-synth-diag.bin",
+                        media_type="application/octet-stream")
+
+
+_OBSERVE_DIR = Path(__file__).resolve().parents[3] / "build" / "observe"
+_SAMPLES_DIR = _OBSERVE_DIR / "samples"
+
+
+@app.post("/api/observe/sample")
+async def observe_sample():
+    """Freeze the engine's rolling room window into a keepable sample."""
+    import shutil
+    import time as _time
+    src = _OBSERVE_DIR / "latest.wav"
+    if not src.is_file():
+        return {"error": "no capture window — share a mic on /observe first"}
+    age = _time.time() - src.stat().st_mtime
+    _SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
+    name = f"room-{_time.strftime('%Y%m%d-%H%M%S')}.wav"
+    shutil.copyfile(src, _SAMPLES_DIR / name)
+    return {"name": name, "bytes": (_SAMPLES_DIR / name).stat().st_size,
+            "window_age_seconds": round(age, 1)}
+
+
+@app.get("/api/observe/samples")
+async def observe_samples():
+    if not _SAMPLES_DIR.is_dir():
+        return {"samples": []}
+    entries = sorted(_SAMPLES_DIR.glob("room-*.wav"), reverse=True)
+    return {"samples": [{"name": e.name, "bytes": e.stat().st_size}
+                        for e in entries[:20]]}
+
+
+@app.get("/samples/{name}")
+async def sample_audio(name: str):
+    safe = Path(name).name
+    target = _SAMPLES_DIR / safe
+    if not target.is_file():
+        return {"error": "no such sample"}
+    return FileResponse(target, media_type="audio/wav", filename=safe)
+
+
+@app.get("/api/observe/status")
+async def api_observe_status():
+    async with grpc.aio.insecure_channel(_ENGINE_TARGET) as channel:
+        observe = pb_grpc.ObserveStub(channel)
+        s = await observe.ObservationStatus(pb.ObservationStatusRequest(), timeout=5)
+        return {
+            "active": s.active,
+            "rms": s.rms,
+            "peak": s.peak,
+            "onsets_per_minute": s.onsets_per_minute,
+            "estimated_bpm": s.estimated_bpm,
+            "seconds_buffered": s.seconds_buffered,
+            "last_chunk_age": s.last_chunk_age,
+        }
+
+
+async def _close_quietly(ws: WebSocket) -> None:
+    with contextlib.suppress(Exception):
+        await ws.close()
+
+
+@app.websocket("/ws/observe")
+async def ws_observe(ws: WebSocket) -> None:
+    """Browser mic → engine ear. First frame: JSON {"sample_rate": N};
+    every later binary frame: PCM16LE mono samples. One gRPC client
+    stream per WS session — the bridge stays logic-free."""
+    await ws.accept()
+    try:
+        header = json.loads(await ws.receive_text())
+    except (WebSocketDisconnect, ValueError):
+        return
+    rate = int(header.get("sample_rate", 16000))
+
+    queue: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=64)
+
+    async def chunks():
+        while True:
+            data = await queue.get()
+            if data is None:
+                return
+            yield pb.AudioChunk(pcm16=data, sample_rate=rate)
+
+    async with grpc.aio.insecure_channel(_ENGINE_TARGET) as channel:
+        stub = pb_grpc.ObserveStub(channel)
+        upstream = asyncio.ensure_future(stub.ObserveAudio(chunks()))
+        # If the engine goes away mid-stream, close the WS so the browser
+        # STOPS (and shows it) instead of streaming into a dead relay.
+        upstream.add_done_callback(
+            lambda _f: asyncio.ensure_future(_close_quietly(ws)))
+        try:
+            while True:
+                msg = await ws.receive()
+                if msg.get("type") == "websocket.disconnect":
+                    break
+                data = msg.get("bytes")
+                if data:
+                    with contextlib.suppress(asyncio.QueueFull):
+                        queue.put_nowait(data)  # overloaded: drop, not block
+        except WebSocketDisconnect:
+            pass
+        finally:
+            await queue.put(None)
+            with contextlib.suppress(Exception):
+                summary = await upstream
+                log.info("observe stream closed: %.1fs ingested", summary.seconds)
 
 
 if _UI_DIST.is_dir():

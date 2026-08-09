@@ -8,6 +8,7 @@ import { kumoAntdTheme } from "./theme/kumo";
 
 const AgendaPage = lazy(() => import("./pages/AgendaPage"));
 const DelugePage = lazy(() => import("./pages/DelugePage"));
+const ObservePage = lazy(() => import("./pages/ObservePage"));
 const TerminalPage = lazy(() => import("./pages/TerminalPage"));
 const LineupPage = lazy(() => import("./pages/LineupPage"));
 
@@ -45,6 +46,16 @@ function App() {
               <Layout>
                 <Suspense fallback={suspenseFallback}>
                   <AgendaPage />
+                </Suspense>
+              </Layout>
+            }
+          />
+          <Route
+            path="/observe"
+            element={
+              <Layout>
+                <Suspense fallback={suspenseFallback}>
+                  <ObservePage />
                 </Suspense>
               </Layout>
             }
