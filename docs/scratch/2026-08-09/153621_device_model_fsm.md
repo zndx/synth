@@ -50,3 +50,17 @@ L2 typed corpus tables · L3 DeviceModel. Iceberg serves L1/L2 only.
 First-run findings (survey 2026-08-03-2031): 179 songs (fw 3.0.2–3.1.4),
 2341 sample refs (2333 resolved, 8 dangling = integrity finding),
 1165 samples with 877 ORPHANED (the unindexed treasury).
+
+## Scratch vs Current (RH doctrine, 2026-08-09)
+- **current** = best belief about what IS on the device: snapshots
+  (were on the card at some point) + direct transfer observations.
+  The atlas/Iceberg/CAS serve THIS. Listings are belief, verified
+  best-effort; freshness reports the gap.
+- **scratch** = intent in flight: files we (human or engine) mean for
+  the device but which may not be [fully] transferred — transfers can
+  fail. The injector's outputs stage here until a transfer OBSERVATION
+  promotes them into current.
+- Belief-update policy (bug fixed same day): smsysex dir can return
+  empty/partial pages under load without erroring — implausible shrink
+  (empty vs populated atlas, or < half) never overwrites belief; the
+  read is distrusted and retried later.

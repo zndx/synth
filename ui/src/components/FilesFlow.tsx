@@ -71,6 +71,7 @@ export default function FilesFlow() {
   // segment may be a FILE (leaf selection).
   const [path, setPath] = useState<string[]>([]);
   const [listings, setListings] = useState<Record<string, Listing>>({});
+  const [caps, setCaps] = useState<Record<string, number>>({});
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef(new Map<string, HTMLDivElement | HTMLButtonElement>());
   const [lines, setLines] = useState<
@@ -141,7 +142,8 @@ export default function FilesFlow() {
     const parentRef = `d${depth - 1}:${path[depth - 1]}`;
     if (!listing) break;
     const selectedChild = path[depth];
-    const entries = listing.entries.slice(0, ROW_CAP);
+    const cap = caps[key] ?? ROW_CAP;
+    const entries = listing.entries.slice(0, cap);
     const items = entries.map((e) => {
       const refKey = `d${depth}:${e.name}`;
       const isSel = e.name === selectedChild;
@@ -159,14 +161,15 @@ export default function FilesFlow() {
         ),
       };
     });
-    if (listing.entries.length > ROW_CAP) {
+    if (listing.entries.length > cap) {
       items.push({
         refKey: `d${depth}:more`,
         card: (
           <FileCard
-            label={`+${listing.entries.length - ROW_CAP} more`}
-            kind="truncated"
+            label={`+${listing.entries.length - cap} more`}
+            kind="show next page"
             state="off"
+            onClick={() => setCaps((c) => ({ ...c, [key]: cap + ROW_CAP * 2 }))}
           />
         ),
       });

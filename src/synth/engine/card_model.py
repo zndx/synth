@@ -59,7 +59,9 @@ class CardModel:
                     "verified_at": verdict["at_wall"]}
         entries = self._atlas.get(norm, [])
         freshness = "verifying" if self._begin_verify(norm) else "snapshot"
-        if verdict:  # stale verdict — still more truthful than raw atlas
+        # A stale verdict outranks the atlas only when it carries content —
+        # never let an old empty/partial read shadow a populated atlas.
+        if verdict and (verdict["entries"] or not entries):
             return {"entries": verdict["entries"], "survey": self._survey,
                     "freshness": freshness, "verified_at": verdict["at_wall"]}
         return {"entries": entries, "survey": self._survey,
@@ -92,6 +94,19 @@ class CardModel:
                   "System Volume Information")),
                 key=lambda x: (not x["dir"], x["name"].lower()))
             atlas = self._atlas.get(norm, [])
+            # Belief-update policy: smsysex dir can return empty/partial
+            # pages under load WITHOUT erroring. An implausible shrink
+            # (empty where the atlas is populated, or < half) is treated
+            # as an untrustworthy read — belief stands, retry later.
+            implausible = atlas and (not live or len(live) < len(atlas) / 2)
+            if implausible:
+                self._live[norm] = {
+                    "entries": atlas, "freshness": "device-unreachable",
+                    "at_mono": time.monotonic(), "at_wall": int(time.time()),
+                }
+                log.info("card verify implausible at %s (atlas %d, device %d)"
+                         " — belief stands", norm, len(atlas), len(live))
+                return
             same = {(e["name"], e["dir"], e["size"]) for e in atlas} == \
                    {(e["name"], e["dir"], e["size"]) for e in live}
             self._live[norm] = {
