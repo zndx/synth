@@ -77,10 +77,22 @@ def files_table(cat):
         return cat.create_table("card.files", schema=schema), schema
 
 
+# Snapshot filenames may carry a timezone suffix (2026-08-09-1008_MDT);
+# respect it when present (RH 2026-08-09), else treat the stamp as UTC.
+TZ_OFFSETS = {"MDT": -6, "MST": -7, "PDT": -7, "PST": -8,
+              "CDT": -5, "CST": -6, "EDT": -4, "EST": -5, "UTC": 0, "Z": 0}
+
+
+def parse_label(label: str) -> datetime:
+    stamp, _, tz = label.partition("_")
+    naive = datetime.strptime(stamp, "%Y-%m-%d-%H%M")
+    offset = TZ_OFFSETS.get(tz.upper(), 0) if tz else 0
+    return naive.replace(tzinfo=timezone(__import__("datetime").timedelta(hours=offset)))
+
+
 def main(zip_path: str) -> None:
     label = Path(zip_path).stem
-    taken_at = datetime.strptime(label, "%Y-%m-%d-%H%M").replace(
-        tzinfo=timezone.utc)
+    taken_at = parse_label(label)
 
     fs = s3()
     if not fs.exists(BUCKET):
@@ -97,7 +109,8 @@ def main(zip_path: str) -> None:
         parts = [p for p in info.filename.split("/") if p]
         if not parts or any(p in JUNK_PARTS or p.startswith("._") for p in parts):
             continue
-        parts = parts[1:]  # strip the snapshot's top-level folder
+        if parts and (parts[0].startswith("20") or parts[0] == label):
+            parts = parts[1:]  # strip the snapshot's top-level folder when present
         if not parts:
             continue
         card_path = "/" + "/".join(parts)
