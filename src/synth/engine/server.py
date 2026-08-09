@@ -114,9 +114,20 @@ class DelugeServicer(pb_grpc.DelugeServicer):
         return reply
 
     async def FsRead(self, request, context):
-        blocks = self._fs.read_file(request.path)
         self._screen.pause()
         try:
+            # Streaming firmware first (one request, device pumps blocks);
+            # fall back to block-by-block for pre-streaming builds.
+            try:
+                data = await asyncio.to_thread(self._fs.read_all, request.path)
+                for i in range(0, len(data) or 1, 8192):
+                    yield pb.FsChunk(data=data[i:i + 8192])
+                return
+            except dt.DelugeFsError as err:
+                if err.err is not None:  # real fs error, not a timeout
+                    await context.abort(_fs_abort_code(err), str(err))
+                log.info("readAll unavailable (%s); falling back to block reads", err)
+            blocks = self._fs.read_file(request.path)
             while True:
                 block = await asyncio.to_thread(next, blocks, None)
                 if block is None:

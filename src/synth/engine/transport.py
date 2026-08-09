@@ -271,13 +271,35 @@ class SysexChannel:
 
     def _route(self, frame: bytes) -> None:
         with self._waiters_lock:
-            for key, (match, q) in list(self._waiters.items()):
+            for key, (match, q, sticky) in list(self._waiters.items()):
                 if match(frame):
                     with contextlib.suppress(Exception):
                         q.put_nowait(frame)
-                    del self._waiters[key]
+                    if not sticky:
+                        del self._waiters[key]
                     return
-        # No waiter — unsolicited (e.g. the firmware's 2s display push). Drop.
+        # No waiter. Unsolicited JSON (e.g. the ^saved push) is worth a log
+        # line; display frames and other chatter stay silent.
+        if (frame.startswith(SYSEX_DELUGE_HDR) and len(frame) > 7
+                and frame[5] in JSON_REPLY_COMMANDS):
+            import logging
+            logging.getLogger("synth.engine").info(
+                "unsolicited sysex JSON: %s",
+                frame[7:frame.rfind(0xF7)][:120].decode("ascii", "replace"))
+
+    def subscribe(self, match):
+        """Sticky waiter: every matching frame lands on the queue until
+        cancelled. For multi-frame exchanges (streaming bulk reads)."""
+        q: queue.Queue = queue.Queue(maxsize=64)
+        with self._waiters_lock:
+            key = self._next_id
+            self._next_id += 1
+            self._waiters[key] = (match, q, True)
+
+        def cancel() -> None:
+            with self._waiters_lock:
+                self._waiters.pop(key, None)
+        return q, cancel
 
     def request(self, payload: bytes, match, timeout: float) -> bytes | None:
         """Write payload, wait for the first frame satisfying match(frame)."""
@@ -287,7 +309,7 @@ class SysexChannel:
         with self._waiters_lock:
             key = self._next_id
             self._next_id += 1
-            self._waiters[key] = (match, q)
+            self._waiters[key] = (match, q, False)
         try:
             with self._write_lock:
                 if self._fd is None:
@@ -612,6 +634,76 @@ class SmSysex:
                 addr += got
         finally:
             self._rpc("close", {"close": {"fid": fid}})
+
+    def read_all(self, path: str, first_timeout: float = 8.0,
+                 block_timeout: float = 4.0) -> bytes:
+        """Streaming bulk read (rch/streaming firmware): one readAll
+        request, then the device pumps ^blk frames back-to-back. Falls
+        back is the CALLER's job (DelugeFsError on old firmware)."""
+        self._ensure_session()
+        seq = self._take_seq()
+        body = _json.dumps({"readAll": {"path": path}},
+                           separators=(",", ":")).encode("ascii")
+        msg = SYSEX_JSON_HDR + bytes([seq]) + body + b"\xF7"
+
+        def match(frame: bytes) -> bool:
+            if not frame.startswith(SYSEX_DELUGE_HDR) or len(frame) < 8:
+                return False
+            return frame[5] in JSON_REPLY_COMMANDS and frame[6] in (seq, 0)
+
+        channel = self._transport._channel
+        q, cancel = channel.subscribe(match)
+        try:
+            if not channel.write(msg):
+                raise DelugeFsError("readAll")
+            chunks: dict[int, bytes] = {}
+            size = None
+            deadline = time.monotonic() + first_timeout
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise DelugeFsError(
+                        "readAll", detail="stream stalled "
+                        f"({sum(map(len, chunks.values()))}/{size} bytes)")
+                try:
+                    frame = q.get(timeout=min(remaining, block_timeout))
+                except Exception:
+                    continue
+                end = frame.rfind(0xF7)
+                payload = frame[len(SYSEX_DELUGE_HDR) + 2:end]
+                sep = payload.find(0)
+                json_part = payload[:sep] if sep >= 0 else payload
+                data = unpack_7bit(payload[sep + 1:]) if sep >= 0 else b""
+                try:
+                    reply = _json.loads(json_part.decode("ascii"))
+                except ValueError:
+                    continue
+                if "^readAll" in reply:
+                    ack = reply["^readAll"]
+                    if ack.get("err"):
+                        raise DelugeFsError("readAll", ack["err"])
+                    size = ack.get("size", 0)
+                    if size == 0:
+                        return b""
+                    deadline = time.monotonic() + block_timeout * 4
+                    continue
+                blk = reply.get("^blk")
+                if blk is None:
+                    continue
+                if blk.get("err"):
+                    raise DelugeFsError("readAll", blk["err"])
+                got = blk.get("size", len(data))
+                if got:
+                    chunks[blk.get("addr", 0)] = data[:got]
+                deadline = time.monotonic() + block_timeout * 4
+                if blk.get("done"):
+                    out = b"".join(chunks[a] for a in sorted(chunks))
+                    if size is not None and len(out) != size:
+                        raise DelugeFsError(
+                            "readAll", detail=f"assembled {len(out)} != {size}")
+                    return out
+        finally:
+            cancel()
 
     def write_file(self, path: str, chunks) -> int:
         self._ensure_session()
