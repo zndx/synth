@@ -64,3 +64,19 @@ First-run findings (survey 2026-08-03-2031): 179 songs (fw 3.0.2–3.1.4),
   empty/partial pages under load without erroring — implausible shrink
   (empty vs populated atlas, or < half) never overwrites belief; the
   read is distrusted and retried later.
+
+## DST alignment (RH: "that aligns with our DST paradigm from Atelier")
+The belief-update policy is informal Dempster-Shafer; formalize with the
+CONSTELLATION-STANDARD library (signals/src/sigint/belief.py, ported to
+atelier/src/atelier/classify/belief.py — FocalElement, BeliefAssignment,
+combine_multiple(dempster|yager), DiscountConfig):
+- per-path frame Θ = {as-atlas, changed, absent}
+- mass constructors per evidence source: snapshot (age-decaying), dir
+  read (reliability conditioned on load regime — today's implausible-
+  shrink rule IS discounting), transfer observation (near-categorical),
+  fsclock match (GLOBAL evidence: unchanged-since-survey over the whole
+  tree in one message)
+- freshness enum stays as the legible projection of [Bel, Pl]
+Reuse, don't rewrite: port belief.py the way atelier did from signals —
+and flag upstream that it has earned promotion to a shared component
+(three consumers now).
