@@ -80,3 +80,15 @@ combine_multiple(dempster|yager), DiscountConfig):
 Reuse, don't rewrite: port belief.py the way atelier did from signals —
 and flag upstream that it has earned promotion to a shared component
 (three consumers now).
+
+## The temporal triad (complete — RH 2026-08-09)
+- **scratch**  — intent in flight (meant for the device; may not land)
+- **current**  — best belief about what IS on the device now
+- **archive**  — what we once KNEW to be true, superseded by evidence
+  (snapshot or direct observation) of change/removal. Not deletion:
+  lifecycle facts — first_seen, last_seen, superseding evidence, content
+  history — all materializable from the CAS. DST: the retained history
+  of belief as mass moves to {changed}/{absent}. Pruning policy lives
+  here: manifests forever; blobs prunable only when past retention AND
+  evidenced-removed.
+Aegir's Scratch→Current→Archive staging, applied to device epistemology.
