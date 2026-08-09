@@ -16,8 +16,10 @@ Protocol facts are firmware-derived (components/oss-deluge @ pinned sha):
 """
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import os
+import queue
 import select
 import struct
 import threading
@@ -179,75 +181,174 @@ class ClockLeader:
             os.close(fd)
 
 
+def _open_cable(card: int, cable: int) -> int:
+    ctl = os.open(f"/dev/snd/controlC{card}", os.O_RDWR)
+    try:
+        fcntl.ioctl(ctl, SNDRV_CTL_IOCTL_RAWMIDI_PREFER_SUBDEVICE,
+                    struct.pack("i", cable))
+        return os.open(f"/dev/snd/midiC{card}D0", os.O_RDWR | os.O_NONBLOCK)
+    finally:
+        os.close(ctl)
+
+
+def _extract_frames(buf: bytearray) -> list[bytes]:
+    """Pull complete F0..F7 sysex frames from an accumulating buffer,
+    leaving any trailing partial frame in place."""
+    frames: list[bytes] = []
+    while True:
+        start = buf.find(0xF0)
+        if start < 0:
+            buf.clear()  # non-sysex noise between frames — drop
+            break
+        end = buf.find(0xF7, start)
+        if end < 0:
+            del buf[:start]  # hold the partial frame for the next read
+            break
+        frames.append(bytes(buf[start:end + 1]))
+        del buf[:end + 1]
+    return frames
+
+
+class SysexChannel:
+    """One persistent fd on the SysEx cable, one reader thread.
+
+    The fresh-fd-per-transaction model lost async smsysex replies: the
+    firmware answers seconds later (deferred behind SD/audio work), by
+    which point our fd was closed or a competing poll had opened another.
+    Here a single long-lived reader continuously drains the cable and
+    routes each complete frame to whichever pending request matches it —
+    so a slow reply is never lost, and screen polls and fs ops interleave
+    without racing. Waiters match on the whole frame (seq for JSON,
+    prefix for identity/ping/7-seg)."""
+
+    def __init__(self, cable: int = SYSEX_CABLE) -> None:
+        self._cable = cable
+        self._fd: int | None = None
+        self._write_lock = threading.Lock()
+        self._waiters: dict[int, tuple] = {}   # id -> (match_fn, Queue)
+        self._waiters_lock = threading.Lock()
+        self._next_id = 0
+        self._reader: threading.Thread | None = None
+        self._stop = threading.Event()
+
+    def _ensure_open(self) -> bool:
+        if self._fd is not None:
+            return True
+        card = find_deluge_card()
+        if card is None:
+            return False
+        try:
+            self._fd = _open_cable(card, self._cable)
+        except OSError:
+            self._fd = None
+            return False
+        self._stop.clear()
+        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        self._reader.start()
+        return True
+
+    def _read_loop(self) -> None:
+        buf = bytearray()
+        fd = self._fd
+        assert fd is not None
+        while not self._stop.is_set():
+            try:
+                r, _, _ = select.select([fd], [], [], 0.1)
+                if not r:
+                    continue
+                chunk = os.read(fd, 4096)
+            except (BlockingIOError, InterruptedError):
+                continue
+            except OSError:
+                break  # device detached — drop the fd, reopen on next use
+            buf += chunk
+            for frame in _extract_frames(buf):
+                self._route(frame)
+        with contextlib.suppress(OSError):
+            if fd is not None:
+                os.close(fd)
+        self._fd = None
+
+    def _route(self, frame: bytes) -> None:
+        with self._waiters_lock:
+            for key, (match, q) in list(self._waiters.items()):
+                if match(frame):
+                    with contextlib.suppress(Exception):
+                        q.put_nowait(frame)
+                    del self._waiters[key]
+                    return
+        # No waiter — unsolicited (e.g. the firmware's 2s display push). Drop.
+
+    def request(self, payload: bytes, match, timeout: float) -> bytes | None:
+        """Write payload, wait for the first frame satisfying match(frame)."""
+        if not self._ensure_open():
+            return None
+        q: queue.Queue = queue.Queue(maxsize=1)
+        with self._waiters_lock:
+            key = self._next_id
+            self._next_id += 1
+            self._waiters[key] = (match, q)
+        try:
+            with self._write_lock:
+                if self._fd is None:
+                    return None
+                os.write(self._fd, payload)
+            return q.get(timeout=timeout)
+        except (OSError, queue.Empty):
+            return None
+        finally:
+            with self._waiters_lock:
+                self._waiters.pop(key, None)
+
+    def write(self, payload: bytes) -> bool:
+        if not self._ensure_open():
+            return False
+        try:
+            with self._write_lock:
+                if self._fd is None:
+                    return False
+                os.write(self._fd, payload)
+            return True
+        except OSError:
+            return False
+
+
 class DelugeTransport:
-    """One transaction = open cable, drain, write, collect reply, close."""
+    """SysEx-cable I/O via one persistent reader (SysexChannel);
+    realtime notes/clock use their own cable-0 fds elsewhere."""
 
     def __init__(self, cable: int = SYSEX_CABLE) -> None:
         self._cable = cable
         self._lock = threading.Lock()
-
-    def _open(self, card: int) -> int:
-        ctl = os.open(f"/dev/snd/controlC{card}", os.O_RDWR)
-        try:
-            fcntl.ioctl(ctl, SNDRV_CTL_IOCTL_RAWMIDI_PREFER_SUBDEVICE,
-                        struct.pack("i", self._cable))
-            return os.open(f"/dev/snd/midiC{card}D0", os.O_RDWR | os.O_NONBLOCK)
-        finally:
-            os.close(ctl)
+        self._channel = SysexChannel(cable)
 
     def transact(self, request: bytes, reply_prefix: bytes,
                  timeout: float = 2.0, complete=None) -> bytes | None:
-        """One request/reply exchange. Default completion: reply_prefix
-        followed by an F7 anywhere in the accumulated bytes. Pass
-        `complete(buf) -> bool` when the wanted frame needs a stronger
-        test (e.g. smsysex JSON replies amid other sysex traffic)."""
-        card = find_deluge_card()
-        if card is None:
-            return None
-        with self._lock:
-            try:
-                fd = self._open(card)
-            except OSError:
-                return None
-            try:
-                os.write(fd, request)
-                reply = bytearray()
-                deadline = time.monotonic() + timeout
-                while time.monotonic() < deadline:
-                    r, _, _ = select.select([fd], [], [], 0.05)
-                    if not r:
-                        continue
-                    try:
-                        reply += os.read(fd, 4096)
-                    except BlockingIOError:
-                        continue
-                    if complete is not None:
-                        if complete(bytes(reply)):
-                            return bytes(reply)
-                        continue
-                    idx = reply.find(reply_prefix)
-                    if idx >= 0 and 0xF7 in reply[idx:]:
-                        return bytes(reply)
-                return None
-            finally:
-                os.close(fd)
+        """One request/reply on the SysEx cable. `complete(frame)->bool`
+        matches a single complete frame (smsysex replies amid other
+        traffic); otherwise match on reply_prefix."""
+        if complete is not None:
+            match = complete
+        else:
+            def match(frame: bytes) -> bool:
+                return frame.startswith(reply_prefix)
+        return self._channel.request(request, match, timeout)
 
     def send(self, data: bytes, cable: int | None = None) -> bool:
-        """Fire-and-forget raw MIDI bytes on a cable (default: the SysEx
-        cable; realtime/notes go to cable index 0 = 'USB port 1')."""
+        """Fire-and-forget raw MIDI bytes. Cable-2 (SysEx, HID) rides the
+        persistent channel; other cables (realtime notes) get a quick
+        fresh fd — they're write-only, no reply to lose."""
+        target = self._cable if cable is None else cable
+        if target == self._cable:
+            return self._channel.write(data)
         card = find_deluge_card()
         if card is None:
             return False
-        original = self._cable
         with self._lock:
             try:
-                if cable is not None:
-                    self._cable = cable
-                fd = self._open(card)
+                fd = _open_cable(card, target)
             except OSError:
                 return False
-            finally:
-                self._cable = original
             try:
                 os.write(fd, data)
                 return True
@@ -260,19 +361,17 @@ class DelugeTransport:
 
     def send_and_listen(self, request: bytes, cable: int, listen_s: float) -> bytes:
         """Write, then collect whatever the device sends back on the same
-        cable for a window — probe primitive (e.g. clock ticks after 0xFA)."""
+        cable for a window — probe primitive (e.g. clock ticks after 0xFA).
+        Uses a dedicated fresh fd (cable 0 realtime; distinct from the
+        persistent SysEx reader)."""
         card = find_deluge_card()
         if card is None:
             return b""
-        original = self._cable
         with self._lock:
             try:
-                self._cable = cable
-                fd = self._open(card)
+                fd = _open_cable(card, cable)
             except OSError:
                 return b""
-            finally:
-                self._cable = original
             try:
                 os.write(fd, request)
                 heard = bytearray()
@@ -388,34 +487,22 @@ class SmSysex:
         return seq
 
     @staticmethod
-    def _iter_json_frames(raw: bytes):
-        """Yield (seq, body) for every complete JSON sysex frame."""
-        scan = 0
-        while True:
-            idx = raw.find(SYSEX_DELUGE_HDR, scan)
-            if idx < 0 or idx + 6 >= len(raw):
-                return
-            end = raw.find(0xF7, idx)
-            if end < 0:
-                return
-            if raw[idx + 5] in JSON_REPLY_COMMANDS:
-                yield raw[idx + 6], raw[idx + len(SYSEX_DELUGE_HDR) + 2:end]
-            scan = end + 1
-
-    @classmethod
-    def _find_reply(cls, raw: bytes, seq: int) -> bytes | None:
-        """The real reply for OUR request: seq must match (late replies
-        from prior transactions land on the next fresh fd — the source
-        of the phantom 'alternating failures' of 2026-08-08), and the
-        firmware's diagnostic ^stage frames don't count. Session grants
-        reply device-initiated with seq 0, so those match any seq."""
-        for frame_seq, body in cls._iter_json_frames(raw):
-            if frame_seq not in (seq, 0):
-                continue
-            if body.lstrip()[:9] == b'{"^stage"':
-                continue
-            return body
-        return None
+    def _reply_body(frame: bytes, seq: int) -> bytes | None:
+        """If a single complete sysex frame is the JSON reply for `seq`,
+        return its payload (after cmd+seq, up to F7); else None. The seq
+        must match — late replies routed by the persistent reader carry
+        their own seq, so a straggler from a prior op can't be mistaken
+        for this one. Session grants reply device-initiated with seq 0.
+        Diagnostic ^stage frames don't count."""
+        if not frame.startswith(SYSEX_DELUGE_HDR) or len(frame) < 8:
+            return None
+        if frame[5] not in JSON_REPLY_COMMANDS or frame[6] not in (seq, 0):
+            return None
+        end = frame.rfind(0xF7)
+        body = frame[len(SYSEX_DELUGE_HDR) + 2:end if end >= 0 else len(frame)]
+        if body.lstrip()[:9] == b'{"^stage"':
+            return None
+        return body
 
     def _rpc(self, op: str, obj: dict, payload: bytes | None = None,
              timeout: float = 6.0) -> tuple[dict, bytes]:
@@ -439,9 +526,9 @@ class SmSysex:
             msg += b"\xF7"
             raw = self._transport.transact(
                 msg, SYSEX_DELUGE_HDR, timeout,
-                complete=lambda buf, s=seq: self._find_reply(buf, s) is not None)
+                complete=lambda fr, s=seq: self._reply_body(fr, s) is not None)
             if raw is not None:
-                frame = self._find_reply(raw, seq)
+                frame = self._reply_body(raw, seq)
                 if frame is not None:
                     break
         if frame is None:
@@ -505,6 +592,7 @@ class SmSysex:
             addr = 0
             while addr < size:
                 want = min(FS_BLOCK, size - addr)
+                reply, data = {}, b""
                 for attempt in range(4):
                     try:
                         reply, data = self._rpc("read", {"read": {
