@@ -40,6 +40,8 @@ class AgendaEntry:
     state: str = PENDING
     evidence: str = ""
     probe: Callable[[], tuple[str, str]] | None = field(default=None, repr=False)
+    # Display-transition trigger: (state, text_tail) -> should auto-probe?
+    watch: Callable[[str, str], bool] | None = field(default=None, repr=False)
 
 
 def _probe_clock(transport: dt.DelugeTransport) -> tuple[str, str]:
@@ -290,6 +292,10 @@ class AgendaRegistry:
                 kind="manual",
                 target=[],
                 probe=lambda: _probe_card_quiet(transport),
+                # Any sign the human changed songs: the NEW prompt, or a
+                # 1001-ish window — the card's mood likely changed too.
+                watch=lambda state, tail: state.startswith("prompt:NEW")
+                or "1001" in tail or state == "static:NEW",
             ),
             AgendaEntry(
                 id="transfer-song1010",
@@ -316,6 +322,7 @@ class AgendaRegistry:
                 kind="manual",
                 target=[],
                 probe=lambda: _probe_display_shows(transport, "1010"),
+                watch=lambda state, tail: "1010" in tail,
             ),
             AgendaEntry(
                 id="hear-the-song",
@@ -355,6 +362,27 @@ class AgendaRegistry:
     @property
     def current(self) -> str:
         return next((i.id for i in self.items if i.state != SATISFIED), "")
+
+    async def on_display(self, state: str, tail: str) -> None:
+        """DisplayWatcher hook: when the focal item's watch predicate
+        matches a display transition, auto-run its probe (edge-triggered,
+        rate-limited) — the human's device gesture advances the agenda
+        with no tap. Probes block (fs/display I/O); run off-loop."""
+        import asyncio
+        import time as _time
+        item = self.get(self.current)
+        if item is None or item.watch is None or item.probe is None:
+            return
+        try:
+            if not item.watch(state, tail):
+                return
+        except Exception:
+            return
+        now = _time.monotonic()
+        if now - getattr(self, "_last_auto", 0.0) < 10.0:
+            return
+        self._last_auto = now
+        await asyncio.to_thread(self.probe, item.id)
 
     def probe(self, item_id: str) -> AgendaEntry | None:
         item = self.get(item_id)

@@ -18,6 +18,7 @@ from synth.config import get_int, get_str
 from synth.engine import transport as dt
 from synth.engine.agenda import AgendaRegistry
 from synth.engine.card_model import CardModel
+from synth.engine.display_watch import DisplayWatcher
 from synth.engine.observe import RoomObserver
 from synth.engine.generated import synth_engine_pb2 as pb
 from synth.engine.generated import synth_engine_pb2_grpc as pb_grpc
@@ -358,8 +359,8 @@ async def serve() -> None:
     pb_grpc.add_SynthEngineServicer_to_server(SynthEngineServicer(), server)
     pb_grpc.add_DelugeServicer_to_server(DelugeServicer(transport, screen), server)
     observer = RoomObserver()  # ONE ear: the mic stream and the agenda's
-    pb_grpc.add_AgendaServicer_to_server(                # acoustic probes
-        AgendaServicer(AgendaRegistry(transport, observer)), server)
+    registry = AgendaRegistry(transport, observer)       # acoustic probes
+    pb_grpc.add_AgendaServicer_to_server(AgendaServicer(registry), server)
     pb_grpc.add_ObserveServicer_to_server(ObserveServicer(observer), server)
     zpb_grpc.add_EngineServicer_to_server(ZndxEngineServicer(), server)
 
@@ -369,6 +370,9 @@ async def serve() -> None:
         # proceed portless — the atelier stack-review bug class. Fail loud.
         raise SystemExit(f"DENY: could not bind {host}:{port} — is another engine on it?")
     await server.start()
+    # The engine's eyes: permanent display observation feeding the FSM
+    # and auto-advancing the agenda on relevant transitions.
+    asyncio.create_task(DisplayWatcher(screen, registry).run())
     log.info("synth engine serving on %s:%s (native + zndx.engine.v1)", host, port)
     await server.wait_for_termination()
 
