@@ -94,6 +94,84 @@ def _probe_channel_voice(transport: dt.DelugeTransport, observer: "RoomObserver 
                         f"(peak {peak:.4f}, floor {floor:.4f}) — clip missing or unbound")
 
 
+def _probe_card_quiet(transport: dt.DelugeTransport) -> tuple[str, str]:
+    """Objective 'card-quiet': one tiny fs op, timed. The card defers
+    smsysex behind sample streaming; a fast answer means a synth-only
+    (or blank) song is loaded and transfers will fly."""
+    fs = dt.SmSysex(transport)
+    t0 = time.time()
+    try:
+        fs._ensure_session()
+        fs._rpc("dir", {"dir": {"path": "/", "offset": 0, "lines": 1}},
+                timeout=4.0)
+        elapsed = time.time() - t0
+        if elapsed < 1.5:
+            return SATISFIED, f"card quiet — fs op in {elapsed:.2f}s"
+        return UNVERIFIED, (f"card sluggish ({elapsed:.1f}s) — a sample-"
+                            "backed song is likely loaded")
+    except dt.DelugeFsError:
+        return UNVERIFIED, "card busy — no fs reply (sample-backed song loaded?)"
+
+
+def _probe_transfer(transport: dt.DelugeTransport, device_path: str,
+                    scratch_path: str) -> tuple[str, str]:
+    """Transfer observation (scratch → current promotion): stream the
+    device file back and sha-compare against the staged scratch copy."""
+    import hashlib
+    scratch = Path(scratch_path)
+    if not scratch.is_file():
+        return UNVERIFIED, f"nothing staged at {scratch_path}"
+    want = hashlib.sha256(scratch.read_bytes()).hexdigest()
+    fs = dt.SmSysex(transport)
+    try:
+        data = fs.read_all(device_path, first_timeout=10.0, block_timeout=5.0)
+    except dt.DelugeFsError as err:
+        return UNVERIFIED, f"device copy unreadable: {err}"
+    got = hashlib.sha256(data).hexdigest()
+    if got == want:
+        return SATISFIED, (f"sha verified on device ({len(data)} bytes) — "
+                           "scratch promoted to current")
+    return UNVERIFIED, f"sha mismatch: device {got[:12]} vs scratch {want[:12]}"
+
+
+def _probe_display_shows(transport: dt.DelugeTransport, token: str,
+                         seconds: float = 4.0) -> tuple[str, str]:
+    """The engine's own eyes as an agenda probe: watch the 7-seg via the
+    transport and look for `token` in the (possibly scrolling) text."""
+    from synth.engine.sevenseg import decode_window
+    seen: list[str] = []
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        frame = transport.seven_seg()
+        if frame:
+            window = decode_window(frame).strip()
+            if window and (not seen or seen[-1] != window):
+                seen.append(window)
+            if token in window or token in "".join(seen[-6:]):
+                return SATISFIED, f"display shows {token!r} (windows {seen[-4:]})"
+        time.sleep(0.2)
+    return UNVERIFIED, f"{token!r} not seen — display read {seen[-6:] or 'nothing'}"
+
+
+def _probe_room_playing(observer: "RoomObserver | None",
+                        bpm: float) -> tuple[str, str]:
+    """The finale's witness: the ear must hear the room pulsing near the
+    composition's tempo with real onset density — engine dark."""
+    if observer is None or not observer.status()["active"]:
+        return UNVERIFIED, "ear not attached — share a mic on /observe"
+    s = observer.status()
+    heard = s["estimated_bpm"]
+    close = heard and abs(heard - bpm) < bpm * 0.06
+    fold = heard and abs(heard - bpm * 1.5) < bpm * 0.09
+    if s["onsets_per_minute"] >= 40 and (close or fold):
+        return SATISFIED, (f"room playing — {heard:g} BPM heard vs {bpm:g} "
+                           f"composed · {s['onsets_per_minute']:g} onsets/min")
+    if s["onsets_per_minute"] >= 40:
+        return UNVERIFIED, (f"room active ({s['onsets_per_minute']:g} onsets/min) "
+                            f"but tempo {heard:g} doesn't match {bpm:g}")
+    return UNVERIFIED, f"room quiet (rms {s['rms']:.3f}) — press play?"
+
+
 class AgendaRegistry:
     def __init__(self, transport: dt.DelugeTransport,
                  observer: "RoomObserver | None" = None) -> None:
@@ -202,27 +280,54 @@ class AgendaRegistry:
                 probe=lambda: _probe_channel_voice(transport, observer, 0, 58),
             ),
             AgendaEntry(
-                id="record-takes",
-                title="Record the takes into the clips",
+                id="card-quiet",
+                title="Card quiet (load a synth-only song)",
                 detail=(
-                    "Per instrument: arm record, launch the clip, engine "
-                    "performs the verse take (grooves/take-verse-*.json) "
-                    "locked to its clock. The clip captures real notes."
+                    "The composer pipeline needs fast fs ops; a sample-"
+                    "backed song keeps the card busy. Load SONG1001 (or any "
+                    "synth-only/blank song). Probe times a tiny fs op."
                 ),
                 kind="manual",
                 target=[],
+                probe=lambda: _probe_card_quiet(transport),
             ),
             AgendaEntry(
-                id="save-song",
-                title="SAVE — the Deluge keeps the song",
+                id="transfer-song1010",
+                title="Transfer SONG1010 to the device",
                 detail=(
-                    "The engine presses SAVE over HID; the device serializes "
-                    "the song (captured notes + full instrument definitions) "
-                    "to the card. Acceptance: reload it later and press play "
-                    "with the engine silent — the room plays our composition."
+                    "The engine writes build/scratch/SONG1010.XML (our "
+                    "composition in your KIT016 donor) to /SONGS/ over USB. "
+                    "Probe streams it back and sha-verifies — the transfer "
+                    "OBSERVATION that promotes scratch to current."
+                ),
+                kind="auto",
+                target=[],
+                probe=lambda: _probe_transfer(
+                    transport, "/SONGS/SONG1010.XML",
+                    "build/scratch/SONG1010.XML"),
+            ),
+            AgendaEntry(
+                id="load-song1010",
+                title="Load SONG1010 on the device",
+                detail=(
+                    "LOAD, browse to SONG1010, confirm. The probe is the "
+                    "engine's own eyes: the display must show 1010."
+                ),
+                kind="manual",
+                target=[],
+                probe=lambda: _probe_display_shows(transport, "1010"),
+            ),
+            AgendaEntry(
+                id="hear-the-song",
+                title="Press play — the Deluge performs our song",
+                detail=(
+                    "Engine dark. The device plays the composition from its "
+                    "own memory. The ear verifies: onset density plus tempo "
+                    "at (or the 1.5x fold of) 116 BPM."
                 ),
                 kind="approval",
                 target=[],
+                probe=lambda: _probe_room_playing(observer, 116.0),
             ),
         ]
         self._restore()

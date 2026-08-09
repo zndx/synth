@@ -111,6 +111,8 @@ function ObservePage() {
         )}
       </div>
 
+      <FocalAgenda />
+
       <SampleShelf heard={heard} />
 
       <Text type="secondary" style={{ maxWidth: 480, textAlign: "center", fontSize: 12 }}>
@@ -118,6 +120,73 @@ function ObservePage() {
         the engine wants the drums, not a phone call. Audio streams to the
         engine; the rolling window persists only when you sample it.
       </Text>
+    </div>
+  );
+}
+
+interface AgendaItemDto {
+  id: string;
+  title: string;
+  detail: string;
+  kind: string;
+  state: string;
+  evidence: string;
+}
+
+const STATE_GLYPH: Record<string, string> = {
+  satisfied: "✓", pending: "○", unverified: "◔", blocked: "✗",
+};
+
+/** The focal agenda item, Deluge-page style — the ceremony's rail lives
+ * wherever the operator is standing. Probe on tap. */
+function FocalAgenda() {
+  const [item, setItem] = useState<AgendaItemDto | null>(null);
+  const [probing, setProbing] = useState(false);
+  const load = () =>
+    fetch("/api/agenda")
+      .then((r) => r.json())
+      .then((d: { items: AgendaItemDto[]; current: string }) =>
+        setItem(d.items.find((i) => i.id === d.current) ?? null))
+      .catch(() => {});
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, []);
+  if (!item) {
+    return (
+      <div style={{ border: "1px solid var(--color-kumo-line)", borderRadius: 8,
+        padding: "12px 20px", maxWidth: 520, textAlign: "center" }}>
+        <Text type="secondary">agenda complete — nothing pending</Text>
+      </div>
+    );
+  }
+  const probe = () => {
+    setProbing(true);
+    fetch(`/api/agenda/${item.id}/probe`, { method: "POST" })
+      .then(load)
+      .finally(() => setProbing(false));
+  };
+  return (
+    <div style={{ border: "1px solid var(--color-kumo-line)", borderRadius: 8,
+      padding: 16, maxWidth: 520, display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <span style={{ fontSize: 16 }}>{STATE_GLYPH[item.state] ?? "○"}</span>
+        <Text strong>{item.title}</Text>
+        <span style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 1,
+          color: "var(--text-color-kumo-subtle)" }}>{item.kind}</span>
+        <Button size="small" onClick={probe} loading={probing}
+          style={{ marginLeft: "auto" }}>
+          probe
+        </Button>
+      </div>
+      <Text type="secondary" style={{ fontSize: 12 }}>{item.detail}</Text>
+      {item.evidence && (
+        <Text style={{ fontSize: 12, fontFamily: "monospace",
+          color: "var(--text-color-kumo-subtle)" }}>
+          {item.evidence}
+        </Text>
+      )}
     </div>
   );
 }
