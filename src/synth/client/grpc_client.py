@@ -41,6 +41,15 @@ class GrpcEngineClient:
         for chunk in self._deluge.FsRead(pb.FsReadRequest(path=path)):
             yield chunk.data
 
+    def fs_write(self, path: str, data: bytes, timeout: float = 300.0) -> int:
+        def chunks():
+            first = True
+            for i in range(0, len(data) or 1, 512):
+                yield pb.FsWriteChunk(path=path if first else "",
+                                      data=data[i:i + 512])
+                first = False
+        return self._deluge.FsWrite(chunks(), timeout=timeout).bytes_written
+
     def engine_status(self, timeout: float = 5.0) -> pb.EngineStatusReply:
         return self._engine.EngineStatus(pb.EngineStatusRequest(), timeout=timeout)
 

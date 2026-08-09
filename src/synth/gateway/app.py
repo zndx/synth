@@ -150,6 +150,51 @@ async def ws_screen(ws: WebSocket) -> None:
         _relay.detach(ws)
 
 
+# ── card filesystem browsing (Files page) ───────────────────────────
+# The card's smsysex dir path is slow and mood-dependent, so listings
+# cache aggressively and serve stale-on-error with a marker.
+_FS_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_FS_TTL = 600.0
+
+
+@app.get("/api/fs")
+async def api_fs(path: str = "/", refresh: int = 0):
+    import time as _time
+    now = _time.time()
+    cached = _FS_CACHE.get(path)
+    if cached and not refresh and now - cached[0] < _FS_TTL:
+        return {"path": path, "entries": cached[1], "cached": True}
+    try:
+        async with grpc.aio.insecure_channel(_ENGINE_TARGET) as channel:
+            deluge = pb_grpc.DelugeStub(channel)
+            reply = await deluge.FsDir(pb.FsDirRequest(path=path), timeout=240)
+            entries = [{"name": e.name, "dir": e.is_dir, "size": e.size}
+                       for e in reply.entries
+                       if not e.name.startswith("._") and e.name not in
+                       (".Spotlight-V100", ".fseventsd", ".Trashes", ".Trash-1000",
+                        "System Volume Information")]
+            entries.sort(key=lambda x: (not x["dir"], x["name"].lower()))
+            _FS_CACHE[path] = (now, entries)
+            return {"path": path, "entries": entries, "cached": False}
+    except grpc.aio.AioRpcError as err:
+        if cached:
+            return {"path": path, "entries": cached[1], "cached": True,
+                    "stale": True, "error": err.details()}
+        # Offline atlas: the latest ingested snapshot (bin/ingest_snapshot)
+        # answers when the card itself defers — "as of survey <label>".
+        atlas = _REFERENCE_DIR / "card-index.json"
+        if atlas.is_file():
+            try:
+                index = json.loads(atlas.read_text())
+                entries = index.get("tree", {}).get(path.rstrip("/") or "/", [])
+                return {"path": path, "entries": entries,
+                        "survey": index.get("survey"),
+                        "taken_at": index.get("taken_at")}
+            except ValueError:
+                pass
+        return {"path": path, "entries": [], "error": err.details()}
+
+
 _REFERENCE_DIR = Path(__file__).resolve().parents[3] / "build" / "reference"
 
 _UPLOAD_FORM = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">

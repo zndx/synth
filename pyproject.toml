@@ -13,6 +13,10 @@ dependencies = [
     "uvicorn>=0.30",
     "websockets>=13",
     "python-multipart>=0.0.32",
+    "psycopg[binary]>=3.3.4",
+    "zstandard>=0.25.0",
+    "pyiceberg[s3fs,sql-postgres]>=0.11.1",
+    "pyarrow>=25.0.0",
 ]
 
 [project.scripts]
