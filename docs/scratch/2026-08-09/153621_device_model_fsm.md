@@ -92,3 +92,19 @@ and flag upstream that it has earned promotion to a shared component
   here: manifests forever; blobs prunable only when past retention AND
   evidenced-removed.
 Aegir's Scratch→Current→Archive staging, applied to device epistemology.
+
+## Gesture / Sequence / Objective (terminology of record — for Aegir SDG)
+- **gesture**   — atomic input: button/pad press or release, encoder
+  detent. What HID injection emits; what a human finger does.
+- **sequence**  — ordered gestures with pacing and GUARDS: display
+  evidence checked between steps, bail-out path required. Executed by
+  the engine's hands, verified by its eyes, belief updated throughout.
+- **objective** — a goal state expressed as verifiable evidence (agenda
+  discipline): e.g. "card-quiet" (fs op < 1s), "song X loaded" (display
+  shows its name). Sequences exist to move belief toward objectives.
+First sequence executed 2026-08-09: load-song-by-browse — mechanically
+sound (70 guarded steps, clean bail), strategically naive (linear hunt
+through 180+ mixed-name entries). Lesson: sequences need bounded
+feedback control or DIRECT ADDRESSING — the loadSong JSON op is the
+firmware feature that converts this sequence from O(n) blind walk to
+one addressed step.
