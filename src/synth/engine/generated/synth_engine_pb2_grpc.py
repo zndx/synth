@@ -153,6 +153,11 @@ class DelugeStub:
                 request_serializer=synth__engine__pb2.FsOpRequest.SerializeToString,
                 response_deserializer=synth__engine__pb2.FsOpReply.FromString,
                 _registered_method=True)
+        self.CardListing = channel.unary_unary(
+                '/synth.engine.Deluge/CardListing',
+                request_serializer=synth__engine__pb2.CardListingRequest.SerializeToString,
+                response_deserializer=synth__engine__pb2.CardListingReply.FromString,
+                _registered_method=True)
         self.SendMidi = channel.unary_unary(
                 '/synth.engine.Deluge/SendMidi',
                 request_serializer=synth__engine__pb2.SendMidiRequest.SerializeToString,
@@ -229,6 +234,15 @@ class DelugeServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def CardListing(self, request, context):
+        """Atlas-first listing: answers instantly from the retained survey
+        (DeviceModel L1); the engine verifies against the device in the
+        background, best-effort, and freshness reports the truth of that.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def SendMidi(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -292,6 +306,11 @@ def add_DelugeServicer_to_server(servicer, server):
                     servicer.FsOp,
                     request_deserializer=synth__engine__pb2.FsOpRequest.FromString,
                     response_serializer=synth__engine__pb2.FsOpReply.SerializeToString,
+            ),
+            'CardListing': grpc.unary_unary_rpc_method_handler(
+                    servicer.CardListing,
+                    request_deserializer=synth__engine__pb2.CardListingRequest.FromString,
+                    response_serializer=synth__engine__pb2.CardListingReply.SerializeToString,
             ),
             'SendMidi': grpc.unary_unary_rpc_method_handler(
                     servicer.SendMidi,
@@ -531,6 +550,33 @@ class Deluge:
             '/synth.engine.Deluge/FsOp',
             synth__engine__pb2.FsOpRequest.SerializeToString,
             synth__engine__pb2.FsOpReply.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CardListing(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/synth.engine.Deluge/CardListing',
+            synth__engine__pb2.CardListingRequest.SerializeToString,
+            synth__engine__pb2.CardListingReply.FromString,
             options,
             channel_credentials,
             insecure,

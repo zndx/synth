@@ -17,6 +17,7 @@ import synth
 from synth.config import get_int, get_str
 from synth.engine import transport as dt
 from synth.engine.agenda import AgendaRegistry
+from synth.engine.card_model import CardModel
 from synth.engine.observe import RoomObserver
 from synth.engine.generated import synth_engine_pb2 as pb
 from synth.engine.generated import synth_engine_pb2_grpc as pb_grpc
@@ -97,6 +98,7 @@ class DelugeServicer(pb_grpc.DelugeServicer):
         self._screen = screen
         self._clock = dt.ClockLeader()
         self._fs = dt.SmSysex(transport)
+        self._card = CardModel(self._fs, screen)
 
     async def FsDir(self, request, context):
         self._screen.pause()
@@ -180,6 +182,15 @@ class DelugeServicer(pb_grpc.DelugeServicer):
         finally:
             self._screen.resume()
         return pb.FsOpReply()
+
+    async def CardListing(self, request, context):
+        info = self._card.listing(request.path)
+        reply = pb.CardListingReply(survey=info["survey"],
+                                    freshness=info["freshness"],
+                                    verified_at=info["verified_at"])
+        for e in info["entries"]:
+            reply.entries.add(name=e["name"], is_dir=e["dir"], size=e["size"])
+        return reply
 
     async def Transport(self, request, context):
         if request.action == "start":

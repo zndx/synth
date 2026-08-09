@@ -256,6 +256,24 @@ class FsOpReply(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
+class CardListingRequest(_message.Message):
+    __slots__ = ("path",)
+    PATH_FIELD_NUMBER: _ClassVar[int]
+    path: str
+    def __init__(self, path: _Optional[str] = ...) -> None: ...
+
+class CardListingReply(_message.Message):
+    __slots__ = ("entries", "survey", "freshness", "verified_at")
+    ENTRIES_FIELD_NUMBER: _ClassVar[int]
+    SURVEY_FIELD_NUMBER: _ClassVar[int]
+    FRESHNESS_FIELD_NUMBER: _ClassVar[int]
+    VERIFIED_AT_FIELD_NUMBER: _ClassVar[int]
+    entries: _containers.RepeatedCompositeFieldContainer[FsDirReply.Entry]
+    survey: str
+    freshness: str
+    verified_at: int
+    def __init__(self, entries: _Optional[_Iterable[_Union[FsDirReply.Entry, _Mapping]]] = ..., survey: _Optional[str] = ..., freshness: _Optional[str] = ..., verified_at: _Optional[int] = ...) -> None: ...
+
 class SendMidiRequest(_message.Message):
     __slots__ = ("cable", "data")
     CABLE_FIELD_NUMBER: _ClassVar[int]

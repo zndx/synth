@@ -17,9 +17,9 @@ interface FsEntry {
 
 interface Listing {
   entries: FsEntry[];
-  cached?: boolean;
-  stale?: boolean;
   survey?: string;
+  freshness?: string;
+  verified_at?: number;
   error?: string;
   loading?: boolean;
 }
@@ -86,6 +86,18 @@ export default function FilesFlow() {
       .catch(() =>
         setListings((l) => ({ ...l, [key]: { entries: [], error: "unreachable", loading: false } })));
   };
+
+  // While the engine is verifying the focal listing against the device,
+  // poll so confirmation/update lands in the UI without a click.
+  useEffect(() => {
+    const key = path.join("/");
+    if (!key) return;
+    const tip = listings[key];
+    if (tip?.freshness !== "verifying") return;
+    const timer = setInterval(() => fetchListing(key), 4000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path.join("/"), listings[path.join("/")]?.freshness]);
 
   // Fetch every directory level on the selected path (roots included).
   useEffect(() => {
@@ -254,9 +266,12 @@ export default function FilesFlow() {
       </div>
       <div className="py-1 text-center text-[11px] text-kumo-subtle">
         {breadcrumb}
-        {tip?.cached ? " · cached" : ""}
-        {tip?.stale ? " · stale (card busy)" : ""}
         {tip?.survey ? ` · snapshot ${tip.survey}` : ""}
+        {tip?.freshness === "verifying" ? " · engine verifying with device ⟳" : ""}
+        {tip?.freshness === "confirmed" && tip.verified_at
+          ? ` · confirmed live ${new Date(tip.verified_at * 1000).toLocaleTimeString()}` : ""}
+        {tip?.freshness === "updated" ? " · updated from device" : ""}
+        {tip?.freshness === "device-unreachable" ? " · device busy — snapshot stands" : ""}
         {path.length > 0 && (
           <button className="ml-2 text-kumo-brand" style={{ background: "transparent", border: 0, cursor: "pointer" }}
             onClick={() => fetchListing(path.join("/"), true)}>

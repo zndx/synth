@@ -40,6 +40,10 @@ service Deluge {
   rpc FsRead(FsReadRequest) returns (stream FsChunk);
   rpc FsWrite(stream FsWriteChunk) returns (FsWriteReply);
   rpc FsOp(FsOpRequest) returns (FsOpReply);
+  // Atlas-first listing: answers instantly from the retained survey
+  // (DeviceModel L1); the engine verifies against the device in the
+  // background, best-effort, and freshness reports the truth of that.
+  rpc CardListing(CardListingRequest) returns (CardListingReply);
   rpc SendMidi(SendMidiRequest) returns (SendMidiReply);
   // Clock-leader transport: Start + steady 0xF8 ticks at `bpm` (the
   // device follows external clock when clock-in is enabled), Stop ends.
@@ -159,6 +163,13 @@ message FsOpRequest {
   string target = 3;  // RENAME/COPY/MOVE
 }
 message FsOpReply {}
+message CardListingRequest { string path = 1; }
+message CardListingReply {
+  repeated FsDirReply.Entry entries = 1;
+  string survey = 2;     // snapshot label backing the atlas
+  string freshness = 3;  // snapshot | verifying | confirmed | updated | device-unreachable
+  int64 verified_at = 4; // unix seconds, 0 until a live check lands
+}
 message SendMidiRequest {
   uint32 cable = 1;  // 1-2; cable 3 is engine-reserved for SysEx
   bytes data = 2;

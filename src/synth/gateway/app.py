@@ -159,40 +159,22 @@ _FS_TTL = 600.0
 
 @app.get("/api/fs")
 async def api_fs(path: str = "/", refresh: int = 0):
-    import time as _time
-    now = _time.time()
-    cached = _FS_CACHE.get(path)
-    if cached and not refresh and now - cached[0] < _FS_TTL:
-        return {"path": path, "entries": cached[1], "cached": True}
+    """Atlas-first via the engine's CardModel: instant retained listing,
+    background device verification, freshness surfaced."""
     try:
         async with grpc.aio.insecure_channel(_ENGINE_TARGET) as channel:
             deluge = pb_grpc.DelugeStub(channel)
-            reply = await deluge.FsDir(pb.FsDirRequest(path=path), timeout=240)
-            entries = [{"name": e.name, "dir": e.is_dir, "size": e.size}
-                       for e in reply.entries
-                       if not e.name.startswith("._") and e.name not in
-                       (".Spotlight-V100", ".fseventsd", ".Trashes", ".Trash-1000",
-                        "System Volume Information")]
-            entries.sort(key=lambda x: (not x["dir"], x["name"].lower()))
-            _FS_CACHE[path] = (now, entries)
-            return {"path": path, "entries": entries, "cached": False}
+            reply = await deluge.CardListing(
+                pb.CardListingRequest(path=path), timeout=10)
+            return {"path": path,
+                    "entries": [{"name": e.name, "dir": e.is_dir, "size": e.size}
+                                for e in reply.entries],
+                    "survey": reply.survey or None,
+                    "freshness": reply.freshness,
+                    "verified_at": reply.verified_at or None}
     except grpc.aio.AioRpcError as err:
-        if cached:
-            return {"path": path, "entries": cached[1], "cached": True,
-                    "stale": True, "error": err.details()}
-        # Offline atlas: the latest ingested snapshot (bin/ingest_snapshot)
-        # answers when the card itself defers — "as of survey <label>".
-        atlas = _REFERENCE_DIR / "card-index.json"
-        if atlas.is_file():
-            try:
-                index = json.loads(atlas.read_text())
-                entries = index.get("tree", {}).get(path.rstrip("/") or "/", [])
-                return {"path": path, "entries": entries,
-                        "survey": index.get("survey"),
-                        "taken_at": index.get("taken_at")}
-            except ValueError:
-                pass
-        return {"path": path, "entries": [], "error": err.details()}
+        return {"path": path, "entries": [], "error": err.details(),
+                "freshness": "engine-unreachable"}
 
 
 _REFERENCE_DIR = Path(__file__).resolve().parents[3] / "build" / "reference"
