@@ -670,10 +670,15 @@ class Deluge:
 
 
 class AgendaStub:
-    """Sequential FSM over provisioning/work items (cyberphy converge
-    vocabulary: the engine detects and verifies; `manual` items are
-    executed by a human). Items are projections of unsatisfied model
-    constraints (see the census provisioning preconditions).
+    """Sequential FSM over PROCEDURES (Method-of-Procedure sense; cyberphy
+    converge vocabulary: the engine detects and verifies; manual
+    procedures are executed by a human). Terminology of record
+    (2026-08-09, for Aegir SDG alignment):
+    procedure -> steps -> items
+    where an ITEM is the atomic addressable content unit (FedWiki item;
+    Aegir lineup/Aperture item, <=512 tokens) — instructions,
+    observations, and probe evidence all land as items, semantically
+    comparable across the constellation.
     """
 
     def __init__(self, channel):
@@ -687,23 +692,28 @@ class AgendaStub:
                 request_serializer=synth__engine__pb2.ListAgendaRequest.SerializeToString,
                 response_deserializer=synth__engine__pb2.ListAgendaReply.FromString,
                 _registered_method=True)
-        self.ProbeItem = channel.unary_unary(
-                '/synth.engine.Agenda/ProbeItem',
-                request_serializer=synth__engine__pb2.ProbeItemRequest.SerializeToString,
-                response_deserializer=synth__engine__pb2.ProbeItemReply.FromString,
+        self.ProbeProcedure = channel.unary_unary(
+                '/synth.engine.Agenda/ProbeProcedure',
+                request_serializer=synth__engine__pb2.ProbeProcedureRequest.SerializeToString,
+                response_deserializer=synth__engine__pb2.ProbeProcedureReply.FromString,
                 _registered_method=True)
-        self.ConfirmItem = channel.unary_unary(
-                '/synth.engine.Agenda/ConfirmItem',
-                request_serializer=synth__engine__pb2.ConfirmItemRequest.SerializeToString,
-                response_deserializer=synth__engine__pb2.ConfirmItemReply.FromString,
+        self.ConfirmProcedure = channel.unary_unary(
+                '/synth.engine.Agenda/ConfirmProcedure',
+                request_serializer=synth__engine__pb2.ConfirmProcedureRequest.SerializeToString,
+                response_deserializer=synth__engine__pb2.ConfirmProcedureReply.FromString,
                 _registered_method=True)
 
 
 class AgendaServicer:
-    """Sequential FSM over provisioning/work items (cyberphy converge
-    vocabulary: the engine detects and verifies; `manual` items are
-    executed by a human). Items are projections of unsatisfied model
-    constraints (see the census provisioning preconditions).
+    """Sequential FSM over PROCEDURES (Method-of-Procedure sense; cyberphy
+    converge vocabulary: the engine detects and verifies; manual
+    procedures are executed by a human). Terminology of record
+    (2026-08-09, for Aegir SDG alignment):
+    procedure -> steps -> items
+    where an ITEM is the atomic addressable content unit (FedWiki item;
+    Aegir lineup/Aperture item, <=512 tokens) — instructions,
+    observations, and probe evidence all land as items, semantically
+    comparable across the constellation.
     """
 
     def ListAgenda(self, request, context):
@@ -712,13 +722,13 @@ class AgendaServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def ProbeItem(self, request, context):
+    def ProbeProcedure(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def ConfirmItem(self, request, context):
+    def ConfirmProcedure(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -732,15 +742,15 @@ def add_AgendaServicer_to_server(servicer, server):
                     request_deserializer=synth__engine__pb2.ListAgendaRequest.FromString,
                     response_serializer=synth__engine__pb2.ListAgendaReply.SerializeToString,
             ),
-            'ProbeItem': grpc.unary_unary_rpc_method_handler(
-                    servicer.ProbeItem,
-                    request_deserializer=synth__engine__pb2.ProbeItemRequest.FromString,
-                    response_serializer=synth__engine__pb2.ProbeItemReply.SerializeToString,
+            'ProbeProcedure': grpc.unary_unary_rpc_method_handler(
+                    servicer.ProbeProcedure,
+                    request_deserializer=synth__engine__pb2.ProbeProcedureRequest.FromString,
+                    response_serializer=synth__engine__pb2.ProbeProcedureReply.SerializeToString,
             ),
-            'ConfirmItem': grpc.unary_unary_rpc_method_handler(
-                    servicer.ConfirmItem,
-                    request_deserializer=synth__engine__pb2.ConfirmItemRequest.FromString,
-                    response_serializer=synth__engine__pb2.ConfirmItemReply.SerializeToString,
+            'ConfirmProcedure': grpc.unary_unary_rpc_method_handler(
+                    servicer.ConfirmProcedure,
+                    request_deserializer=synth__engine__pb2.ConfirmProcedureRequest.FromString,
+                    response_serializer=synth__engine__pb2.ConfirmProcedureReply.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -751,10 +761,15 @@ def add_AgendaServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class Agenda:
-    """Sequential FSM over provisioning/work items (cyberphy converge
-    vocabulary: the engine detects and verifies; `manual` items are
-    executed by a human). Items are projections of unsatisfied model
-    constraints (see the census provisioning preconditions).
+    """Sequential FSM over PROCEDURES (Method-of-Procedure sense; cyberphy
+    converge vocabulary: the engine detects and verifies; manual
+    procedures are executed by a human). Terminology of record
+    (2026-08-09, for Aegir SDG alignment):
+    procedure -> steps -> items
+    where an ITEM is the atomic addressable content unit (FedWiki item;
+    Aegir lineup/Aperture item, <=512 tokens) — instructions,
+    observations, and probe evidence all land as items, semantically
+    comparable across the constellation.
     """
 
     @staticmethod
@@ -785,7 +800,7 @@ class Agenda:
             _registered_method=True)
 
     @staticmethod
-    def ProbeItem(request,
+    def ProbeProcedure(request,
             target,
             options=(),
             channel_credentials=None,
@@ -798,9 +813,9 @@ class Agenda:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/synth.engine.Agenda/ProbeItem',
-            synth__engine__pb2.ProbeItemRequest.SerializeToString,
-            synth__engine__pb2.ProbeItemReply.FromString,
+            '/synth.engine.Agenda/ProbeProcedure',
+            synth__engine__pb2.ProbeProcedureRequest.SerializeToString,
+            synth__engine__pb2.ProbeProcedureReply.FromString,
             options,
             channel_credentials,
             insecure,
@@ -812,7 +827,7 @@ class Agenda:
             _registered_method=True)
 
     @staticmethod
-    def ConfirmItem(request,
+    def ConfirmProcedure(request,
             target,
             options=(),
             channel_credentials=None,
@@ -825,9 +840,9 @@ class Agenda:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/synth.engine.Agenda/ConfirmItem',
-            synth__engine__pb2.ConfirmItemRequest.SerializeToString,
-            synth__engine__pb2.ConfirmItemReply.FromString,
+            '/synth.engine.Agenda/ConfirmProcedure',
+            synth__engine__pb2.ConfirmProcedureRequest.SerializeToString,
+            synth__engine__pb2.ConfirmProcedureReply.FromString,
             options,
             channel_credentials,
             insecure,

@@ -67,8 +67,28 @@ class ListAgendaRequest(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
-class AgendaItem(_message.Message):
-    __slots__ = ("id", "title", "detail", "kind", "state", "target", "evidence")
+class Item(_message.Message):
+    __slots__ = ("id", "kind", "content")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    CONTENT_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    kind: str
+    content: str
+    def __init__(self, id: _Optional[str] = ..., kind: _Optional[str] = ..., content: _Optional[str] = ...) -> None: ...
+
+class Step(_message.Message):
+    __slots__ = ("instruction", "done", "items")
+    INSTRUCTION_FIELD_NUMBER: _ClassVar[int]
+    DONE_FIELD_NUMBER: _ClassVar[int]
+    ITEMS_FIELD_NUMBER: _ClassVar[int]
+    instruction: str
+    done: bool
+    items: _containers.RepeatedCompositeFieldContainer[Item]
+    def __init__(self, instruction: _Optional[str] = ..., done: _Optional[bool] = ..., items: _Optional[_Iterable[_Union[Item, _Mapping]]] = ...) -> None: ...
+
+class Procedure(_message.Message):
+    __slots__ = ("id", "title", "detail", "kind", "state", "target", "evidence", "steps", "current_step")
     ID_FIELD_NUMBER: _ClassVar[int]
     TITLE_FIELD_NUMBER: _ClassVar[int]
     DETAIL_FIELD_NUMBER: _ClassVar[int]
@@ -76,6 +96,8 @@ class AgendaItem(_message.Message):
     STATE_FIELD_NUMBER: _ClassVar[int]
     TARGET_FIELD_NUMBER: _ClassVar[int]
     EVIDENCE_FIELD_NUMBER: _ClassVar[int]
+    STEPS_FIELD_NUMBER: _ClassVar[int]
+    CURRENT_STEP_FIELD_NUMBER: _ClassVar[int]
     id: str
     title: str
     detail: str
@@ -83,29 +105,31 @@ class AgendaItem(_message.Message):
     state: str
     target: _containers.RepeatedScalarFieldContainer[str]
     evidence: str
-    def __init__(self, id: _Optional[str] = ..., title: _Optional[str] = ..., detail: _Optional[str] = ..., kind: _Optional[str] = ..., state: _Optional[str] = ..., target: _Optional[_Iterable[str]] = ..., evidence: _Optional[str] = ...) -> None: ...
+    steps: _containers.RepeatedCompositeFieldContainer[Step]
+    current_step: int
+    def __init__(self, id: _Optional[str] = ..., title: _Optional[str] = ..., detail: _Optional[str] = ..., kind: _Optional[str] = ..., state: _Optional[str] = ..., target: _Optional[_Iterable[str]] = ..., evidence: _Optional[str] = ..., steps: _Optional[_Iterable[_Union[Step, _Mapping]]] = ..., current_step: _Optional[int] = ...) -> None: ...
 
 class ListAgendaReply(_message.Message):
-    __slots__ = ("items", "current")
-    ITEMS_FIELD_NUMBER: _ClassVar[int]
+    __slots__ = ("procedures", "current")
+    PROCEDURES_FIELD_NUMBER: _ClassVar[int]
     CURRENT_FIELD_NUMBER: _ClassVar[int]
-    items: _containers.RepeatedCompositeFieldContainer[AgendaItem]
+    procedures: _containers.RepeatedCompositeFieldContainer[Procedure]
     current: str
-    def __init__(self, items: _Optional[_Iterable[_Union[AgendaItem, _Mapping]]] = ..., current: _Optional[str] = ...) -> None: ...
+    def __init__(self, procedures: _Optional[_Iterable[_Union[Procedure, _Mapping]]] = ..., current: _Optional[str] = ...) -> None: ...
 
-class ProbeItemRequest(_message.Message):
+class ProbeProcedureRequest(_message.Message):
     __slots__ = ("id",)
     ID_FIELD_NUMBER: _ClassVar[int]
     id: str
     def __init__(self, id: _Optional[str] = ...) -> None: ...
 
-class ProbeItemReply(_message.Message):
-    __slots__ = ("item",)
-    ITEM_FIELD_NUMBER: _ClassVar[int]
-    item: AgendaItem
-    def __init__(self, item: _Optional[_Union[AgendaItem, _Mapping]] = ...) -> None: ...
+class ProbeProcedureReply(_message.Message):
+    __slots__ = ("procedure",)
+    PROCEDURE_FIELD_NUMBER: _ClassVar[int]
+    procedure: Procedure
+    def __init__(self, procedure: _Optional[_Union[Procedure, _Mapping]] = ...) -> None: ...
 
-class ConfirmItemRequest(_message.Message):
+class ConfirmProcedureRequest(_message.Message):
     __slots__ = ("id", "satisfied")
     ID_FIELD_NUMBER: _ClassVar[int]
     SATISFIED_FIELD_NUMBER: _ClassVar[int]
@@ -113,11 +137,11 @@ class ConfirmItemRequest(_message.Message):
     satisfied: bool
     def __init__(self, id: _Optional[str] = ..., satisfied: _Optional[bool] = ...) -> None: ...
 
-class ConfirmItemReply(_message.Message):
-    __slots__ = ("item",)
-    ITEM_FIELD_NUMBER: _ClassVar[int]
-    item: AgendaItem
-    def __init__(self, item: _Optional[_Union[AgendaItem, _Mapping]] = ...) -> None: ...
+class ConfirmProcedureReply(_message.Message):
+    __slots__ = ("procedure",)
+    PROCEDURE_FIELD_NUMBER: _ClassVar[int]
+    procedure: Procedure
+    def __init__(self, procedure: _Optional[_Union[Procedure, _Mapping]] = ...) -> None: ...
 
 class PopupRequest(_message.Message):
     __slots__ = ()

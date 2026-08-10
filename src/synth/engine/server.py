@@ -18,6 +18,7 @@ from synth.config import get_int, get_str
 from synth.engine import transport as dt
 from synth.engine.agenda import AgendaRegistry
 from synth.engine.card_model import CardModel
+from synth.engine.markov import TransitionLedger
 from synth.engine.display_watch import DisplayWatcher
 from synth.engine.observe import RoomObserver
 from synth.engine.generated import synth_engine_pb2 as pb
@@ -78,7 +79,14 @@ class ScreenBroadcaster:
             if self._quiet:
                 await asyncio.sleep(POLL_INTERVAL)
                 continue
-            frame = await asyncio.to_thread(self._transport.seven_seg)
+            try:
+                frame = await asyncio.to_thread(self._transport.seven_seg)
+            except Exception:
+                # Transient device contention must not kill the poll loop —
+                # a dead producer starves every subscriber silently.
+                # Skip the frame, keep polling.
+                log.debug("screen poll: transient read failure", exc_info=True)
+                frame = None
             since_emit += POLL_INTERVAL
             if frame is not None and (frame != self._last or since_emit >= KEEPALIVE_INTERVAL):
                 self._last = frame
@@ -94,12 +102,14 @@ def _fs_abort_code(err: Exception) -> grpc.StatusCode:
 
 
 class DelugeServicer(pb_grpc.DelugeServicer):
-    def __init__(self, transport: dt.DelugeTransport, screen: ScreenBroadcaster) -> None:
+    def __init__(self, transport: dt.DelugeTransport, screen: ScreenBroadcaster,
+                 transitions=None) -> None:
         self._transport = transport
         self._screen = screen
         self._clock = dt.ClockLeader()
         self._fs = dt.SmSysex(transport)
         self._card = CardModel(self._fs, screen)
+        self._transitions = transitions
 
     async def FsDir(self, request, context):
         self._screen.pause()
@@ -250,6 +260,12 @@ class DelugeServicer(pb_grpc.DelugeServicer):
 
     async def Hid(self, request, context):
         from synth.engine.hid import HID_SYSEX_PREFIX
+        if self._transitions is not None and request.events:
+            e0 = request.events[0]
+            kind = {3: "button", 4: "pad", 5: "turn"}.get(e0.kind, "?")
+            action = (f"{kind}:{e0.a},{e0.b}" if e0.kind != 5
+                      else f"{kind}:{e0.a}:{e0.b:+d}")
+            self._transitions.note_action("deluge", action)
         for e in request.events:
             if e.kind in (3, 4):
                 frame = HID_SYSEX_PREFIX + bytes(
@@ -279,11 +295,17 @@ class DelugeServicer(pb_grpc.DelugeServicer):
             self._screen.unsubscribe(queue)
 
 
-def _agenda_item_pb(item) -> pb.AgendaItem:
-    return pb.AgendaItem(
-        id=item.id, title=item.title, detail=item.detail, kind=item.kind,
-        state=item.state, target=item.target, evidence=item.evidence,
+def _procedure_pb(proc) -> pb.Procedure:
+    out = pb.Procedure(
+        id=proc.id, title=proc.title, detail=proc.detail, kind=proc.kind,
+        state=proc.state, target=proc.target, evidence=proc.evidence,
+        current_step=proc.current_step,
     )
+    for step in proc.steps:
+        s = out.steps.add(instruction=step.instruction, done=step.done)
+        for item in step.items:
+            s.items.add(kind=item.kind, content=item.content)
+    return out
 
 
 class AgendaServicer(pb_grpc.AgendaServicer):
@@ -292,21 +314,21 @@ class AgendaServicer(pb_grpc.AgendaServicer):
 
     async def ListAgenda(self, request, context):
         return pb.ListAgendaReply(
-            items=[_agenda_item_pb(i) for i in self._registry.items],
+            procedures=[_procedure_pb(i) for i in self._registry.items],
             current=self._registry.current,
         )
 
-    async def ProbeItem(self, request, context):
-        item = await asyncio.to_thread(self._registry.probe, request.id)
-        if item is None:
-            await context.abort(grpc.StatusCode.NOT_FOUND, f"no agenda item {request.id!r}")
-        return pb.ProbeItemReply(item=_agenda_item_pb(item))
+    async def ProbeProcedure(self, request, context):
+        proc = await asyncio.to_thread(self._registry.probe, request.id)
+        if proc is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, f"no procedure {request.id!r}")
+        return pb.ProbeProcedureReply(procedure=_procedure_pb(proc))
 
-    async def ConfirmItem(self, request, context):
-        item = self._registry.confirm(request.id, request.satisfied)
-        if item is None:
-            await context.abort(grpc.StatusCode.NOT_FOUND, f"no agenda item {request.id!r}")
-        return pb.ConfirmItemReply(item=_agenda_item_pb(item))
+    async def ConfirmProcedure(self, request, context):
+        proc = self._registry.confirm(request.id, request.satisfied)
+        if proc is None:
+            await context.abort(grpc.StatusCode.NOT_FOUND, f"no procedure {request.id!r}")
+        return pb.ConfirmProcedureReply(procedure=_procedure_pb(proc))
 
 
 class ObserveServicer(pb_grpc.ObserveServicer):
@@ -357,7 +379,9 @@ async def serve() -> None:
 
     server = grpc.aio.server()
     pb_grpc.add_SynthEngineServicer_to_server(SynthEngineServicer(), server)
-    pb_grpc.add_DelugeServicer_to_server(DelugeServicer(transport, screen), server)
+    transitions = TransitionLedger()
+    deluge_servicer = DelugeServicer(transport, screen, transitions)
+    pb_grpc.add_DelugeServicer_to_server(deluge_servicer, server)
     observer = RoomObserver()  # ONE ear: the mic stream and the agenda's
     registry = AgendaRegistry(transport, observer)       # acoustic probes
     pb_grpc.add_AgendaServicer_to_server(AgendaServicer(registry), server)
@@ -370,9 +394,16 @@ async def serve() -> None:
         # proceed portless — the atelier stack-review bug class. Fail loud.
         raise SystemExit(f"DENY: could not bind {host}:{port} — is another engine on it?")
     await server.start()
-    # The engine's eyes: permanent display observation feeding the FSM
-    # and auto-advancing the agenda on relevant transitions.
-    asyncio.create_task(DisplayWatcher(screen, registry).run())
+    # Permanent wire-telemetry observation (7-seg over sysex) feeding
+    # the FSM and auto-advancing the agenda on relevant transitions.
+    watcher = DisplayWatcher(screen, registry, transitions)
+    registry.watcher_tail = watcher.text_tail   # wire tail feeds fusion probes
+    registry.screen = screen   # probes pause the poller around streams
+    registry.fs = deluge_servicer._fs   # ONE smsysex session engine-wide:
+    # fresh per-probe instances shared a sid and their msgid cycles
+    # collided — a stale waiter from one instance could eat another's
+    # ^readAll ack (the ~50%% per-stream stall coin-flip)
+    asyncio.create_task(watcher.run())
     log.info("synth engine serving on %s:%s (native + zndx.engine.v1)", host, port)
     await server.wait_for_termination()
 

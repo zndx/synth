@@ -1,7 +1,7 @@
 """Engine-side 7-seg decode — the machine reads its own display.
 
 Port of ui/src/lib/sevenSegFont.ts (both derive from the firmware's
-seven_segment.cpp font table). The browser had eyes before the engine
+seven_segment.cpp font table). The browser could read the display before the engine
 did; autonomous operation needs them HERE.
 """
 from __future__ import annotations

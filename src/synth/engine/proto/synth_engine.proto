@@ -78,37 +78,56 @@ message PatternEvent {
   uint32 channel = 5;   // MIDI channel 0-15 (MIDI Follow ch A = 0)
 }
 
-// Sequential FSM over provisioning/work items (cyberphy converge
-// vocabulary: the engine detects and verifies; `manual` items are
-// executed by a human). Items are projections of unsatisfied model
-// constraints (see the census provisioning preconditions).
+// Sequential FSM over PROCEDURES (Method-of-Procedure sense; cyberphy
+// converge vocabulary: the engine detects and verifies; manual
+// procedures are executed by a human). Terminology of record
+// (2026-08-09, for Aegir SDG alignment):
+//   procedure -> steps -> items
+// where an ITEM is the atomic addressable content unit (FedWiki item;
+// Aegir lineup/Aperture item, <=512 tokens) — instructions,
+// observations, and probe evidence all land as items, semantically
+// comparable across the constellation.
 service Agenda {
   rpc ListAgenda(ListAgendaRequest) returns (ListAgendaReply);
-  rpc ProbeItem(ProbeItemRequest) returns (ProbeItemReply);
-  rpc ConfirmItem(ConfirmItemRequest) returns (ConfirmItemReply);
+  rpc ProbeProcedure(ProbeProcedureRequest) returns (ProbeProcedureReply);
+  rpc ConfirmProcedure(ConfirmProcedureRequest) returns (ConfirmProcedureReply);
 }
 
 message ListAgendaRequest {}
-message AgendaItem {
+// The atomic addressable content unit (<=512 tokens — sized for the
+// Aegir Aperture). Instructions, observations, evidence: all items.
+message Item {
+  string id = 1;
+  string kind = 2;     // instruction | observation | evidence | attestation
+  string content = 3;  // <=512 tokens
+}
+message Step {
+  string instruction = 1;        // the ONE gesture to perform now
+  bool done = 2;
+  repeated Item items = 3;       // what landed here (observations etc.)
+}
+message Procedure {
   string id = 1;
   string title = 2;
   string detail = 3;
   string kind = 4;               // manual | auto | approval
   string state = 5;              // pending | satisfied | unverified | blocked
   repeated string target = 6;    // nav path, e.g. SETTINGS/MIDI/FOLLOW
-  string evidence = 7;           // last probe evidence, human-legible
+  string evidence = 7;           // summary of the latest evidence item
+  repeated Step steps = 8;       // gesture sequence; engine advances cursor
+  uint32 current_step = 9;
 }
 message ListAgendaReply {
-  repeated AgendaItem items = 1;
-  string current = 2;            // id of the focal (first non-satisfied) item
+  repeated Procedure procedures = 1;
+  string current = 2;            // id of the focal (first non-satisfied) procedure
 }
-message ProbeItemRequest { string id = 1; }
-message ProbeItemReply { AgendaItem item = 1; }
-message ConfirmItemRequest {
+message ProbeProcedureRequest { string id = 1; }
+message ProbeProcedureReply { Procedure procedure = 1; }
+message ConfirmProcedureRequest {
   string id = 1;
-  bool satisfied = 2;            // human attestation for manual items
+  bool satisfied = 2;            // human attestation for manual procedures
 }
-message ConfirmItemReply { AgendaItem item = 1; }
+message ConfirmProcedureReply { Procedure procedure = 1; }
 
 // ACP adapter supervision (grok / vibe / claude) — session model in
 // docs/scratch/2026-08-04/020419_acp_harness_sessions.md.

@@ -83,13 +83,14 @@ class GrpcEngineClient:
     def list_agenda(self, timeout: float = 5.0) -> pb.ListAgendaReply:
         return self._agenda.ListAgenda(pb.ListAgendaRequest(), timeout=timeout)
 
-    def probe_agenda(self, item_id: str, timeout: float = 15.0) -> pb.AgendaItem:
-        return self._agenda.ProbeItem(pb.ProbeItemRequest(id=item_id), timeout=timeout).item
+    def probe_agenda(self, item_id: str, timeout: float = 300.0) -> pb.Procedure:
+        return self._agenda.ProbeProcedure(
+            pb.ProbeProcedureRequest(id=item_id), timeout=timeout).procedure
 
-    def confirm_agenda(self, item_id: str, satisfied: bool, timeout: float = 5.0) -> pb.AgendaItem:
-        return self._agenda.ConfirmItem(
-            pb.ConfirmItemRequest(id=item_id, satisfied=satisfied), timeout=timeout
-        ).item
+    def confirm_agenda(self, item_id: str, satisfied: bool, timeout: float = 5.0) -> pb.Procedure:
+        return self._agenda.ConfirmProcedure(
+            pb.ConfirmProcedureRequest(id=item_id, satisfied=satisfied), timeout=timeout
+        ).procedure
 
     def close(self) -> None:
         self._channel.close()

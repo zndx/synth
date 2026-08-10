@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 import grpc
 
@@ -151,6 +152,20 @@ def _cmd_deluge_fs(client: GrpcEngineClient, args, as_json: bool) -> int:
             print(f"{kind}  {e.name}")
         print(f"({len(reply.entries)} entries in {args.fs_path})")
         return 0
+    if args.fs_action == "put":
+        data = Path(args.local_path).read_bytes()
+        n = client.fs_write(args.fs_path, data)
+        if as_json:
+            print(json.dumps({"path": args.fs_path, "bytes": n,
+                              "sha256": __import__("hashlib").sha256(data).hexdigest()}))
+        else:
+            print(f"{args.local_path} -> {args.fs_path} ({n} bytes)")
+        return 0
+    if args.fs_action == "rm":
+        from synth.engine.generated import synth_engine_pb2 as pb
+        client._deluge.FsOp(pb.FsOpRequest(op=pb.FsOpRequest.DELETE, path=args.fs_path))
+        print(f"deleted {args.fs_path}")
+        return 0
     # cat
     sink = open(args.out, "wb") if args.out else sys.stdout.buffer
     total = 0
@@ -165,7 +180,8 @@ def _cmd_deluge_fs(client: GrpcEngineClient, args, as_json: bool) -> int:
     return 0
 
 
-_STATE_GLYPH = {"satisfied": "✓", "pending": "○", "unverified": "◔", "blocked": "✗"}
+_STATE_GLYPH = {"satisfied": "✓", "pending": "○", "unverified": "◔",
+                "blocked": "✗", "parked": "◇"}
 
 
 def _agenda_line(item, focal: bool) -> str:
@@ -177,7 +193,93 @@ def _agenda_line(item, focal: bool) -> str:
     return line
 
 
+def _procedure_steps_lines(proc) -> list[str]:
+    lines = []
+    for i, s in enumerate(proc.steps):
+        glyph = "✓" if s.done else ("▶" if i == proc.current_step else "○")
+        lines.append(f"      {glyph} step {i+1}: {s.instruction}")
+        for item in s.items:
+            lines.append(f"          [{item.kind}] {item.content}")
+    return lines
+
+
+def _cmd_calibration(as_json: bool) -> int:
+    """State-aware Brier report over the observation ledger (local build
+    state — the observers' track record, not a device call)."""
+    from synth.engine.calibration import ObservationLedger
+    rows = ObservationLedger().report()
+    if as_json:
+        print(json.dumps(rows))
+        return 0
+    if not rows:
+        print("no observations ledgered yet")
+        return 0
+    print(f"{'observer':<24} {'depth':<8} {'epoch':<18} {'n':>3} {'res':>3}  brier")
+    for r in rows:
+        epoch = f"{r['firmware'] or '?'}/{r['engine_rev']}"
+        brier = f"{r['brier']:.3f}" if r["brier"] is not None else "  —  (unresolved)"
+        print(f"{r['observer']:<24} {r['depth']:<8} {epoch:<18} "
+              f"{r['n']:>3} {r['resolved']:>3}  {brier}")
+    return 0
+
+
+def _cmd_fsm(args, as_json: bool) -> int:
+    from synth.engine.markov import TransitionLedger
+    led = TransitionLedger()
+    if args.fsm_action == "surprises":
+        rows = led.surprises(args.device)
+        if as_json:
+            print(json.dumps(rows))
+            return 0
+        for r in rows:
+            print(f"{r['from']} → {r['to']}  action={r['action'] or '∅'} "
+                  f"P={r['p_prior']} (n={r['support']})")
+        print(f"({len(rows)} surprises on {args.device})")
+        return 0
+    rows = led.report(args.device)
+    if as_json:
+        print(json.dumps(rows))
+        return 0
+    if not rows:
+        print(f"no transitions recorded for {args.device} yet")
+        return 0
+    for r in rows:
+        edges = " ".join(f"{to}:{p}" for to, p in list(r["edges"].items())[:4])
+        print(f"{r['from']:<18} {str(r['action'] or '∅'):<16} n={r['n']:<4} {edges}")
+    return 0
+
+
+def _cmd_campaign(args) -> int:
+    """Write the cargo manifest — the single source the agenda template
+    instantiates from. Shas and sizes are computed, never typed."""
+    import hashlib
+    from synth.engine.agenda import _CAMPAIGN_FILE
+    cargo = []
+    for name in args.names:
+        scratch = Path("build/scratch") / f"{name}.XML"
+        if not scratch.is_file():
+            print(f"no staged artifact at {scratch}", file=sys.stderr)
+            return 1
+        data = scratch.read_bytes()
+        cargo.append({"name": name, "scratch": str(scratch),
+                      "device_path": f"/SONGS/{name}.XML",
+                      "sha256": hashlib.sha256(data).hexdigest(),
+                      "size": len(data)})
+    spec = {"cargo": cargo, "load_target": args.load_target or args.names[-1],
+            "bpm": args.bpm, "groove": args.groove}
+    _CAMPAIGN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _CAMPAIGN_FILE.write_text(json.dumps(spec, indent=2))
+    total = sum(c["size"] for c in cargo)
+    print(f"campaign: {len(cargo)} cargo ({total} bytes) → load "
+          f"{spec['load_target']} · restart synth-engine to instantiate")
+    return 0
+
+
 def _cmd_agenda(client: GrpcEngineClient, args, as_json: bool) -> int:
+    if args.action == "calibration":
+        return _cmd_calibration(as_json)
+    if args.action == "campaign":
+        return _cmd_campaign(args)
     if args.action == "probe":
         item = client.probe_agenda(args.id)
         items, current = [item], item.id
@@ -186,7 +288,7 @@ def _cmd_agenda(client: GrpcEngineClient, args, as_json: bool) -> int:
         items, current = [item], item.id
     else:
         reply = client.list_agenda()
-        items, current = list(reply.items), reply.current
+        items, current = list(reply.procedures), reply.current
     if as_json:
         print(json.dumps([{
             "id": i.id, "title": i.title, "kind": i.kind, "state": i.state,
@@ -195,6 +297,9 @@ def _cmd_agenda(client: GrpcEngineClient, args, as_json: bool) -> int:
     else:
         for i in items:
             print(_agenda_line(i, focal=i.id == current))
+            if i.id == current and i.steps:
+                for line in _procedure_steps_lines(i):
+                    print(line)
     return 0
 
 
@@ -258,6 +363,11 @@ def main() -> int:
     fs_cat = fs.add_parser("cat")
     fs_cat.add_argument("fs_path")
     fs_cat.add_argument("-o", "--out", help="write to file instead of stdout")
+    fs_put = fs.add_parser("put", help="write a local file to the Deluge over USB")
+    fs_put.add_argument("local_path", help="host path to read")
+    fs_put.add_argument("fs_path", help="device path, e.g. /SONGS/SONG1013.XML")
+    fs_rm = fs.add_parser("rm", help="delete a path on the Deluge card")
+    fs_rm.add_argument("fs_path")
 
     agenda = sub.add_parser("agenda").add_subparsers(dest="action", required=False)
     probe = agenda.add_parser("probe")
@@ -265,9 +375,22 @@ def main() -> int:
     confirm = agenda.add_parser("confirm")
     confirm.add_argument("id")
     confirm.add_argument("--unsatisfied", action="store_true")
+    agenda.add_parser("calibration")
+    camp = agenda.add_parser("campaign")
+    camp.add_argument("names", nargs="+")
+    camp.add_argument("--load-target", default="")
+    camp.add_argument("--bpm", type=float, default=116.0)
+    camp.add_argument("--groove", default="grooves/hearing-damage-breathing.json")
+    fsm = sub.add_parser("fsm").add_subparsers(dest="fsm_action", required=True)
+    for verb in ("matrix", "surprises"):
+        fp = fsm.add_parser(verb)
+        fp.add_argument("--device", default="deluge")
 
     args = parser.parse_args()
     as_json = args.format == "json"
+
+    if args.domain == "fsm":
+        return _cmd_fsm(args, as_json)   # local process-model state; no engine call
 
     try:
         with GrpcEngineClient() as client:

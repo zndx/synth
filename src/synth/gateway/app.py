@@ -101,11 +101,15 @@ async def api_status():
     return status
 
 
-def _agenda_json(item) -> dict:
+def _agenda_json(proc) -> dict:
     return {
-        "id": item.id, "title": item.title, "detail": item.detail,
-        "kind": item.kind, "state": item.state, "target": list(item.target),
-        "evidence": item.evidence,
+        "id": proc.id, "title": proc.title, "detail": proc.detail,
+        "kind": proc.kind, "state": proc.state, "target": list(proc.target),
+        "evidence": proc.evidence, "current_step": proc.current_step,
+        "steps": [{"instruction": s.instruction, "done": s.done,
+                   "items": [{"kind": it.kind, "content": it.content}
+                              for it in s.items]}
+                  for s in proc.steps],
     }
 
 
@@ -114,25 +118,27 @@ async def api_agenda():
     async with grpc.aio.insecure_channel(_ENGINE_TARGET) as channel:
         agenda = pb_grpc.AgendaStub(channel)
         reply = await agenda.ListAgenda(pb.ListAgendaRequest(), timeout=5)
-        return {"items": [_agenda_json(i) for i in reply.items], "current": reply.current}
+        return {"items": [_agenda_json(i) for i in reply.procedures],
+                "current": reply.current}
 
 
 @app.post("/api/agenda/{item_id}/probe")
 async def api_agenda_probe(item_id: str):
     async with grpc.aio.insecure_channel(_ENGINE_TARGET) as channel:
         agenda = pb_grpc.AgendaStub(channel)
-        reply = await agenda.ProbeItem(pb.ProbeItemRequest(id=item_id), timeout=15)
-        return _agenda_json(reply.item)
+        reply = await agenda.ProbeProcedure(
+            pb.ProbeProcedureRequest(id=item_id), timeout=300)
+        return _agenda_json(reply.procedure)
 
 
 @app.post("/api/agenda/{item_id}/confirm")
 async def api_agenda_confirm(item_id: str, satisfied: bool = True):
     async with grpc.aio.insecure_channel(_ENGINE_TARGET) as channel:
         agenda = pb_grpc.AgendaStub(channel)
-        reply = await agenda.ConfirmItem(
-            pb.ConfirmItemRequest(id=item_id, satisfied=satisfied), timeout=5
+        reply = await agenda.ConfirmProcedure(
+            pb.ConfirmProcedureRequest(id=item_id, satisfied=satisfied), timeout=5
         )
-        return _agenda_json(reply.item)
+        return _agenda_json(reply.procedure)
 
 
 @app.websocket("/ws/screen")

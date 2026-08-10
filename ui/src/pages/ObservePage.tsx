@@ -124,6 +124,12 @@ function ObservePage() {
   );
 }
 
+interface StepDto {
+  instruction: string;
+  done: boolean;
+  items: { kind: string; content: string }[];
+}
+
 interface AgendaItemDto {
   id: string;
   title: string;
@@ -131,6 +137,8 @@ interface AgendaItemDto {
   kind: string;
   state: string;
   evidence: string;
+  steps: StepDto[];
+  current_step: number;
 }
 
 const STATE_GLYPH: Record<string, string> = {
@@ -180,7 +188,42 @@ function FocalAgenda() {
           probe
         </Button>
       </div>
-      <Text type="secondary" style={{ fontSize: 12 }}>{item.detail}</Text>
+      {item.steps.length > 0 && item.current_step < item.steps.length ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ padding: "10px 14px", borderRadius: 6,
+            border: "1px solid var(--color-kumo-brand)",
+            background: "var(--color-kumo-recessed)" }}>
+            <Text strong style={{ fontSize: 14 }}>
+              {item.steps[item.current_step].instruction}
+            </Text>
+            <div style={{ fontSize: 10, color: "var(--text-color-kumo-subtle)",
+              marginTop: 2 }}>
+              step {item.current_step + 1} of {item.steps.length} — the engine
+              observes and advances this when it sees the result
+            </div>
+            {item.steps[item.current_step].items.map((it, i) => (
+              <div key={i} style={{ marginTop: 6, fontSize: 12,
+                fontFamily: it.kind === "instruction" ? "monospace" : undefined,
+                userSelect: "all", overflowWrap: "anywhere",
+                color: "var(--text-color-kumo-strong)" }}>
+                {it.content}
+              </div>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {item.steps.map((s, i) => (
+              <span key={i} style={{ fontSize: 11,
+                color: s.done ? "#4ec491"
+                  : i === item.current_step ? "var(--text-color-kumo-strong)"
+                  : "var(--text-color-kumo-subtle)" }}>
+                {s.done ? "✓" : i === item.current_step ? "▶" : "○"} {i + 1}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <Text type="secondary" style={{ fontSize: 12 }}>{item.detail}</Text>
+      )}
       {item.evidence && (
         <Text style={{ fontSize: 12, fontFamily: "monospace",
           color: "var(--text-color-kumo-subtle)" }}>
