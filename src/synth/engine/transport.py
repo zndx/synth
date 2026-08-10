@@ -437,6 +437,9 @@ SYSEX_DELUGE_HDR = bytes([0xF0, 0x00, 0x21, 0x7B, 0x01])
 # seq 0 — the firmware's "device-initiated" path, used e.g. for session
 # grants (smsysex.cpp startDirect vs startReply).
 JSON_REPLY_COMMANDS = (0x04, 0x05)
+# 1024-byte payloads need firmware incomingSysexBuffer ≥2048
+# (rch/smsysex-diag). Stock community is 1024 and silently drops
+# full-block writes (~1220 B frames).
 FS_BLOCK = 1024
 # Doc says 25 entries/page. Empirically (2026-08-08, v1.3.0-dev build)
 # the ceiling is on reply BYTES, not entries: /SONGS answers at 5 lines
@@ -509,16 +512,20 @@ class SmSysex:
         return seq
 
     @staticmethod
-    def _reply_body(frame: bytes, seq: int) -> bytes | None:
+    def _reply_body(frame: bytes, seq: int, allow_zero: bool = False) -> bytes | None:
         """If a single complete sysex frame is the JSON reply for `seq`,
         return its payload (after cmd+seq, up to F7); else None. The seq
         must match — late replies routed by the persistent reader carry
         their own seq, so a straggler from a prior op can't be mistaken
-        for this one. Session grants reply device-initiated with seq 0.
-        Diagnostic ^stage frames don't count."""
+        for this one. Seq 0 (device-initiated) is accepted ONLY for the
+        session handshake (allow_zero) — honoring it for every op let any
+        pushed JSON instantly satisfy any pending rpc, which once graded
+        a dead card as 'quiet in 0.00s'. Diagnostic ^stage frames don't
+        count."""
         if not frame.startswith(SYSEX_DELUGE_HDR) or len(frame) < 8:
             return None
-        if frame[5] not in JSON_REPLY_COMMANDS or frame[6] not in (seq, 0):
+        ok = (seq,) if not allow_zero else (seq, 0)
+        if frame[5] not in JSON_REPLY_COMMANDS or frame[6] not in ok:
             return None
         end = frame.rfind(0xF7)
         body = frame[len(SYSEX_DELUGE_HDR) + 2:end if end >= 0 else len(frame)]
@@ -546,11 +553,13 @@ class SmSysex:
             if payload is not None:
                 msg += b"\x00" + pack_7bit(payload)
             msg += b"\xF7"
+            zero_ok = op == "session"
             raw = self._transport.transact(
                 msg, SYSEX_DELUGE_HDR, timeout,
-                complete=lambda fr, s=seq: self._reply_body(fr, s) is not None)
+                complete=lambda fr, s=seq, z=zero_ok:
+                    self._reply_body(fr, s, allow_zero=z) is not None)
             if raw is not None:
-                frame = self._reply_body(raw, seq)
+                frame = self._reply_body(raw, seq, allow_zero=zero_ok)
                 if frame is not None:
                     break
         if frame is None:
@@ -569,7 +578,12 @@ class SmSysex:
         if self._session:
             return
         reply, _ = self._rpc("session", {"session": {"tag": "synth"}})
-        body = reply.get("^session", {})
+        body = reply.get("^session")
+        if not isinstance(body, dict):
+            # Whatever answered, it was not a session grant — treating it
+            # as one would run every later op on a phantom session.
+            raise DelugeFsError("session",
+                                detail=f"no ^session grant in reply: {reply}")
         lo = body.get("midMin")
         hi = body.get("midMax")
         if isinstance(lo, int) and isinstance(hi, int) and 0 < lo <= hi <= 0x7F:
