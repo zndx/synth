@@ -75,22 +75,26 @@ def main() -> None:
     text = re.sub(r'timePerTimerTick="\d+"',
                   f'timePerTimerTick="{tpt}"', text, count=1)
 
-    # Clip length → the groove's loop length (kit clip is the only clip).
-    clip_len = groove.get("bar_ticks", 96) * GRID
-    text = re.sub(r'(<instrumentClip\b[^>]*?length=")\d+(")',
-                  rf'\g<1>{clip_len}\g<2>', text, count=1, flags=re.S)
-
     # Group events by drumIndex.
     by_drum: dict[int, list[dict]] = {}
     skipped = 0
+    max_end = 0
     for e in groove["events"]:
         if e.get("ch", 0) != 0:
             continue  # kit voice only in this donor
+        max_end = max(max_end, e["tick"] + max(1, e.get("dur", 6)))
         idx = note_map.get(e["note"])
         if idx is None:
             skipped += 1
             continue
         by_drum.setdefault(idx, []).append(e)
+
+    # Clip length must strictly contain every note pos (pos >= length is
+    # invalid on device). bar_ticks alone under-ran the breathing groove
+    # by 9 events (SONG1012/1013).
+    clip_len = max(bar_ticks, max_end + 1) * GRID
+    text = re.sub(r'(<instrumentClip\b[^>]*?length=")\d+(")',
+                  rf'\g<1>{clip_len}\g<2>', text, count=1, flags=re.S)
 
     # Inject noteDataWithLift into each target row's opening tag. Rows
     # appear in drumIndex order inside the clip's <noteRows> block.
@@ -117,10 +121,17 @@ def main() -> None:
     back = sum(len(h) // 28 for h in
                re.findall(r'noteDataWithSplitProb="0x([0-9A-F]+)"', out.read_text()))
     print(f"{out}: {out.stat().st_size} bytes · bpm {bpm} (tpt {tpt}) · "
-          f"clip {bar_ticks} ticks")
+          f"clip_len {clip_len} (bar_ticks {bar_ticks}, max_end {max_end})")
     print(f"notes injected {injected} across {len(by_drum)} drums · "
           f"decode-back {back} · skipped {skipped}")
     assert back == injected, "decode-back mismatch"
+    # Bounds: every injected note pos must be < clip length.
+    over = 0
+    for h in re.findall(r'noteDataWithSplitProb="0x([0-9A-F]+)"', out.read_text()):
+        for j in range(0, len(h), 28):
+            if int(h[j:j + 8], 16) >= clip_len:
+                over += 1
+    assert over == 0, f"{over} notes with pos >= clip length {clip_len}"
 
 
 if __name__ == "__main__":
