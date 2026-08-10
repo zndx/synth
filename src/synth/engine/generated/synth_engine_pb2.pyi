@@ -438,7 +438,7 @@ class ObservationStatusRequest(_message.Message):
     def __init__(self) -> None: ...
 
 class ObservationStatusReply(_message.Message):
-    __slots__ = ("active", "rms", "peak", "onsets_per_minute", "estimated_bpm", "seconds_buffered", "last_chunk_age")
+    __slots__ = ("active", "rms", "peak", "onsets_per_minute", "estimated_bpm", "seconds_buffered", "last_chunk_age", "spectral_centroid_hz", "spectral_rolloff_hz", "spectral_bandwidth_hz", "spectral_flatness", "dominant_hz", "zcr", "crest", "flux", "band_sub", "band_bass", "band_lowmid", "band_mid", "band_high", "band_air", "harmonic_ratio", "percussive_ratio", "bass_onsets_per_minute", "hat_onsets_per_minute", "chroma")
     ACTIVE_FIELD_NUMBER: _ClassVar[int]
     RMS_FIELD_NUMBER: _ClassVar[int]
     PEAK_FIELD_NUMBER: _ClassVar[int]
@@ -446,6 +446,25 @@ class ObservationStatusReply(_message.Message):
     ESTIMATED_BPM_FIELD_NUMBER: _ClassVar[int]
     SECONDS_BUFFERED_FIELD_NUMBER: _ClassVar[int]
     LAST_CHUNK_AGE_FIELD_NUMBER: _ClassVar[int]
+    SPECTRAL_CENTROID_HZ_FIELD_NUMBER: _ClassVar[int]
+    SPECTRAL_ROLLOFF_HZ_FIELD_NUMBER: _ClassVar[int]
+    SPECTRAL_BANDWIDTH_HZ_FIELD_NUMBER: _ClassVar[int]
+    SPECTRAL_FLATNESS_FIELD_NUMBER: _ClassVar[int]
+    DOMINANT_HZ_FIELD_NUMBER: _ClassVar[int]
+    ZCR_FIELD_NUMBER: _ClassVar[int]
+    CREST_FIELD_NUMBER: _ClassVar[int]
+    FLUX_FIELD_NUMBER: _ClassVar[int]
+    BAND_SUB_FIELD_NUMBER: _ClassVar[int]
+    BAND_BASS_FIELD_NUMBER: _ClassVar[int]
+    BAND_LOWMID_FIELD_NUMBER: _ClassVar[int]
+    BAND_MID_FIELD_NUMBER: _ClassVar[int]
+    BAND_HIGH_FIELD_NUMBER: _ClassVar[int]
+    BAND_AIR_FIELD_NUMBER: _ClassVar[int]
+    HARMONIC_RATIO_FIELD_NUMBER: _ClassVar[int]
+    PERCUSSIVE_RATIO_FIELD_NUMBER: _ClassVar[int]
+    BASS_ONSETS_PER_MINUTE_FIELD_NUMBER: _ClassVar[int]
+    HAT_ONSETS_PER_MINUTE_FIELD_NUMBER: _ClassVar[int]
+    CHROMA_FIELD_NUMBER: _ClassVar[int]
     active: bool
     rms: float
     peak: float
@@ -453,7 +472,26 @@ class ObservationStatusReply(_message.Message):
     estimated_bpm: float
     seconds_buffered: float
     last_chunk_age: float
-    def __init__(self, active: _Optional[bool] = ..., rms: _Optional[float] = ..., peak: _Optional[float] = ..., onsets_per_minute: _Optional[float] = ..., estimated_bpm: _Optional[float] = ..., seconds_buffered: _Optional[float] = ..., last_chunk_age: _Optional[float] = ...) -> None: ...
+    spectral_centroid_hz: float
+    spectral_rolloff_hz: float
+    spectral_bandwidth_hz: float
+    spectral_flatness: float
+    dominant_hz: float
+    zcr: float
+    crest: float
+    flux: float
+    band_sub: float
+    band_bass: float
+    band_lowmid: float
+    band_mid: float
+    band_high: float
+    band_air: float
+    harmonic_ratio: float
+    percussive_ratio: float
+    bass_onsets_per_minute: float
+    hat_onsets_per_minute: float
+    chroma: _containers.RepeatedScalarFieldContainer[float]
+    def __init__(self, active: _Optional[bool] = ..., rms: _Optional[float] = ..., peak: _Optional[float] = ..., onsets_per_minute: _Optional[float] = ..., estimated_bpm: _Optional[float] = ..., seconds_buffered: _Optional[float] = ..., last_chunk_age: _Optional[float] = ..., spectral_centroid_hz: _Optional[float] = ..., spectral_rolloff_hz: _Optional[float] = ..., spectral_bandwidth_hz: _Optional[float] = ..., spectral_flatness: _Optional[float] = ..., dominant_hz: _Optional[float] = ..., zcr: _Optional[float] = ..., crest: _Optional[float] = ..., flux: _Optional[float] = ..., band_sub: _Optional[float] = ..., band_bass: _Optional[float] = ..., band_lowmid: _Optional[float] = ..., band_mid: _Optional[float] = ..., band_high: _Optional[float] = ..., band_air: _Optional[float] = ..., harmonic_ratio: _Optional[float] = ..., percussive_ratio: _Optional[float] = ..., bass_onsets_per_minute: _Optional[float] = ..., hat_onsets_per_minute: _Optional[float] = ..., chroma: _Optional[_Iterable[float]] = ...) -> None: ...
 
 class HidEvent(_message.Message):
     __slots__ = ("kind", "a", "b", "on", "delay_ms")

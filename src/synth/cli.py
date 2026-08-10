@@ -108,6 +108,20 @@ def _cmd_observe_status(client: GrpcEngineClient, as_json: bool) -> int:
             "estimated_bpm": s.estimated_bpm,
             "seconds_buffered": s.seconds_buffered,
             "last_chunk_age": s.last_chunk_age,
+            "spectral_centroid_hz": s.spectral_centroid_hz,
+            "spectral_rolloff_hz": s.spectral_rolloff_hz,
+            "spectral_bandwidth_hz": s.spectral_bandwidth_hz,
+            "spectral_flatness": s.spectral_flatness,
+            "dominant_hz": s.dominant_hz,
+            "zcr": s.zcr, "crest": s.crest, "flux": s.flux,
+            "band_sub": s.band_sub, "band_bass": s.band_bass,
+            "band_lowmid": s.band_lowmid, "band_mid": s.band_mid,
+            "band_high": s.band_high, "band_air": s.band_air,
+            "harmonic_ratio": s.harmonic_ratio,
+            "percussive_ratio": s.percussive_ratio,
+            "bass_onsets_per_minute": s.bass_onsets_per_minute,
+            "hat_onsets_per_minute": s.hat_onsets_per_minute,
+            "chroma": list(s.chroma),
         }))
         return 0
     if not s.active:
@@ -117,6 +131,22 @@ def _cmd_observe_status(client: GrpcEngineClient, as_json: bool) -> int:
     print(f"ear: live · rms {s.rms:.3f} · peak {s.peak:.3f} · "
           f"{s.onsets_per_minute:g} onsets/min · {bpm} · "
           f"{s.seconds_buffered:g}s buffered")
+    print(f"  spectrum: centroid {s.spectral_centroid_hz:g} Hz · "
+          f"dom {s.dominant_hz:g} Hz · rolloff {s.spectral_rolloff_hz:g} · "
+          f"flat {s.spectral_flatness:.3f} · flux {s.flux:.3f}")
+    print(f"  bands: sub {s.band_sub:.2f} bass {s.band_bass:.2f} "
+          f"lowmid {s.band_lowmid:.2f} mid {s.band_mid:.2f} "
+          f"high {s.band_high:.2f} air {s.band_air:.2f}")
+    print(f"  texture: harm {s.harmonic_ratio:.2f} / perc {s.percussive_ratio:.2f} · "
+          f"bass-onsets {s.bass_onsets_per_minute:g}/min · "
+          f"hat-onsets {s.hat_onsets_per_minute:g}/min · "
+          f"crest {s.crest:.2f} zcr {s.zcr:.3f}")
+    if s.chroma:
+        names = "C C# D D# E F F# G G# A A# B".split()
+        top = sorted(range(12), key=lambda i: s.chroma[i] if i < len(s.chroma) else 0,
+                     reverse=True)[:3]
+        bits = [f"{names[i]}:{s.chroma[i]:.2f}" for i in top if i < len(s.chroma)]
+        print(f"  chroma top: {', '.join(bits)}")
     return 0
 
 

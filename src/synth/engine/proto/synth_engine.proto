@@ -274,6 +274,27 @@ message ObservationStatusReply {
   float estimated_bpm = 5;    // 0 while indeterminate
   float seconds_buffered = 6;
   float last_chunk_age = 7;   // seconds since audio last arrived
+  // Spectral stack (STFT, last analysis block @ 16 kHz / 512)
+  float spectral_centroid_hz = 8;
+  float spectral_rolloff_hz = 9;
+  float spectral_bandwidth_hz = 10;
+  float spectral_flatness = 11;   // 0 tonal → 1 noise-like
+  float dominant_hz = 12;
+  float zcr = 13;                 // zero-crossing rate 0..1
+  float crest = 14;               // peak / rms
+  float flux = 15;                // spectral flux (onset driver)
+  // Fractional band energies (sum ≈ 1): sub/bass/lowmid/mid/high/air
+  float band_sub = 16;
+  float band_bass = 17;
+  float band_lowmid = 18;
+  float band_mid = 19;
+  float band_high = 20;
+  float band_air = 21;
+  float harmonic_ratio = 22;      // HPSS-lite
+  float percussive_ratio = 23;
+  float bass_onsets_per_minute = 24;
+  float hat_onsets_per_minute = 25;
+  repeated float chroma = 26;     // 12 pitch-class energies, sum ≈ 1
 }
 
 // ═══ HID injection (rch/smsysex-diag firmware): the engine as operator ═══

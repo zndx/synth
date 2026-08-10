@@ -4,7 +4,7 @@ import { isCapturing, startCapture, stopCapture, subscribe } from "../lib/micCap
 
 const { Title, Text } = Typography;
 
-/** GET /api/observe/status — the engine's ear. */
+/** GET /api/observe/status — the engine's ear (time + spectral stack). */
 interface ObserveStatus {
   active: boolean;
   rms: number;
@@ -13,7 +13,37 @@ interface ObserveStatus {
   estimated_bpm: number;
   seconds_buffered: number;
   last_chunk_age: number;
+  spectral_centroid_hz?: number;
+  spectral_rolloff_hz?: number;
+  spectral_bandwidth_hz?: number;
+  spectral_flatness?: number;
+  dominant_hz?: number;
+  zcr?: number;
+  crest?: number;
+  flux?: number;
+  band_sub?: number;
+  band_bass?: number;
+  band_lowmid?: number;
+  band_mid?: number;
+  band_high?: number;
+  band_air?: number;
+  harmonic_ratio?: number;
+  percussive_ratio?: number;
+  bass_onsets_per_minute?: number;
+  hat_onsets_per_minute?: number;
+  chroma?: number[];
 }
+
+const BAND_KEYS = [
+  ["sub", "band_sub"],
+  ["bass", "band_bass"],
+  ["lo-m", "band_lowmid"],
+  ["mid", "band_mid"],
+  ["high", "band_high"],
+  ["air", "band_air"],
+] as const;
+
+const CHROMA_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 /**
  * Control surface + readout for the room-mic capture singleton
@@ -110,6 +140,69 @@ function ObservePage() {
           </div>
         )}
       </div>
+
+      {status && heard && status.band_bass !== undefined && (
+        <div
+          style={{
+            border: "1px solid var(--color-kumo-line)", borderRadius: 8,
+            padding: "16px 24px", minWidth: 360, maxWidth: 520, width: "100%",
+          }}
+        >
+          <Text type="secondary" style={{ fontSize: 12 }}>spectrum · engine STFT</Text>
+          <div style={{ display: "flex", gap: 8, alignItems: "flex-end", height: 72, marginTop: 10 }}>
+            {BAND_KEYS.map(([label, key]) => {
+              const v = (status[key as keyof ObserveStatus] as number) ?? 0;
+              return (
+                <div key={label} style={{ flex: 1, textAlign: "center" }}>
+                  <div
+                    style={{
+                      height: Math.max(2, v * 64),
+                      background: label === "bass" || label === "sub" ? "#4ec491" : "#6b8cae",
+                      borderRadius: 3,
+                      margin: "0 auto",
+                      width: "70%",
+                      transition: "height 200ms linear",
+                    }}
+                  />
+                  <div style={{ fontSize: 10, marginTop: 4, opacity: 0.7 }}>{label}</div>
+                  <div style={{ fontSize: 10, fontVariantNumeric: "tabular-nums" }}>
+                    {(v * 100).toFixed(0)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ marginTop: 12, fontSize: 12, color: "var(--text-color-kumo-subtle)" }}>
+            centroid {status.spectral_centroid_hz?.toFixed(0) ?? "—"} Hz · dom{" "}
+            {status.dominant_hz?.toFixed(0) ?? "—"} Hz · flat{" "}
+            {status.spectral_flatness?.toFixed(3) ?? "—"} ·{" "}
+            harm/perc {(status.harmonic_ratio ?? 0).toFixed(2)}/
+            {(status.percussive_ratio ?? 0).toFixed(2)}
+          </div>
+          <div style={{ marginTop: 4, fontSize: 12, color: "var(--text-color-kumo-subtle)" }}>
+            bass onsets {status.bass_onsets_per_minute ?? 0}/min · hat{" "}
+            {status.hat_onsets_per_minute ?? 0}/min · crest {status.crest?.toFixed(2) ?? "—"} · flux{" "}
+            {status.flux?.toFixed(3) ?? "—"}
+          </div>
+          {status.chroma && status.chroma.length === 12 && (
+            <div style={{ display: "flex", gap: 3, alignItems: "flex-end", height: 36, marginTop: 12 }}>
+              {status.chroma.map((c, i) => (
+                <div key={CHROMA_NAMES[i]} style={{ flex: 1, textAlign: "center" }}>
+                  <div
+                    style={{
+                      height: Math.max(1, c * 32),
+                      background: "#d99d54",
+                      borderRadius: 2,
+                      opacity: 0.85,
+                    }}
+                  />
+                  <div style={{ fontSize: 9, opacity: 0.65 }}>{CHROMA_NAMES[i]}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <FocalAgenda />
 
