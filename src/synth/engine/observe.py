@@ -1,41 +1,41 @@
 """The engine's ear: rolling room-audio analysis.
 
-A browser mic streams PCM16 mono through the gateway; RoomObserver keeps
-a rolling window and runs a real-time analysis stack on every block:
+Browser mic → PCM16 mono → RoomObserver. Analysis runs on every feed
+with numpy/scipy (devenv/uv):
 
   time domain  — RMS, peak, crest, zero-crossing rate
-  STFT         — Hann-windowed 512-pt real FFT (stdlib, no numpy)
-  spectral     — centroid, rolloff, bandwidth, flatness, dominant bin
-  flux         — half-wave rectified spectral flux → onsets + tempo
-  bands        — sub / bass / low-mid / mid / high / air energy
-  HPSS-lite    — median-filter harmonic vs percussive ratio
-  chroma       — 12 pitch-class energy (for bass/pad tonality)
+  STFT         — Hann, 512, hop 128 (scipy.signal.stft)
+  spectral     — centroid, rolloff, bandwidth, flatness, dominant
+  mel          — 40-band mel energies (normalized)
+  flux         — half-wave spectral flux → onsets + tempo
+  bands        — sub / bass / low-mid / mid / high / air
+  HPSS         — median-filter harmonic/percussive (Fitzgerald)
+  chroma       — 12 pitch-class energies from STFT peaks
+  voice-ish    — bass-band / hat-band onset rates
 
-Every few seconds the current window lands at build/observe/latest.wav.
-The tempo estimate is the observation loop's capstone: the sequencer
-says 116 BPM, the air should agree — and the spectrum should show kit
-energy in the right bands when three voices are live.
+WAV snapshots: build/observe/latest.wav every few seconds.
 """
 from __future__ import annotations
 
-import array
-import math
 import threading
 import time
 import wave
 from pathlib import Path
 
+import numpy as np
+from scipy.ndimage import median_filter
+
 WINDOW_SECONDS = 30.0
-BLOCK = 512                     # 32 ms @ 16 kHz — power of two for FFT
-HOP = BLOCK                     # non-overlapping for live path (cheap)
-ONSET_REFRACTORY = 0.08         # s
-FLUX_RATIO = 1.8                # flux vs local median → onset
+N_FFT = 512
+HOP = 128
+ONSET_REFRACTORY = 0.08
+FLUX_RATIO = 1.75
 SNAPSHOT_EVERY = 5.0
 BPM_LOW, BPM_HIGH = 60.0, 200.0
-SPEC_HISTORY = 48               # frames for HPSS-lite (~1.5 s @ 16 kHz)
+MAG_HIST = 64          # STFT frames for HPSS (~0.5 s @ hop 128 / 16 kHz)
+N_MELS = 40
 CHROMA_BINS = 12
 
-# Band edges in Hz — Nyquist at 16 kHz is 8 kHz, so "air" tops out there.
 BANDS = (
     ("sub", 20.0, 80.0),
     ("bass", 80.0, 250.0),
@@ -48,176 +48,87 @@ BANDS = (
 _SNAPSHOT_DIR = Path(__file__).resolve().parents[3] / "build" / "observe"
 
 
-# ── pure-stdlib real FFT magnitudes ─────────────────────────────────
-
-def _bit_reverse_permute(n: int) -> list[int]:
-    bits = n.bit_length() - 1
-    return [int(f"{i:0{bits}b}"[::-1], 2) for i in range(n)]
+def _hz_to_mel(f: np.ndarray | float) -> np.ndarray | float:
+    return 2595.0 * np.log10(1.0 + np.asarray(f) / 700.0)
 
 
-_PERM512 = _bit_reverse_permute(BLOCK)
+def _mel_to_hz(m: np.ndarray | float) -> np.ndarray | float:
+    return 700.0 * (10.0 ** (np.asarray(m) / 2595.0) - 1.0)
 
 
-def _fft_inplace(re: list[float], im: list[float]) -> None:
-    """In-place Cooley–Tukey radix-2 FFT. n = len(re) must be power of 2."""
-    n = len(re)
-    for i, j in enumerate(_PERM512 if n == BLOCK else _bit_reverse_permute(n)):
-        if j > i:
-            re[i], re[j] = re[j], re[i]
-            im[i], im[j] = im[j], im[i]
-    length = 2
-    while length <= n:
-        half = length // 2
-        ang = -2.0 * math.pi / length
-        w_re, w_im = math.cos(ang), math.sin(ang)
-        for start in range(0, n, length):
-            wr, wi = 1.0, 0.0
-            for k in range(half):
-                i = start + k
-                j = i + half
-                tr = wr * re[j] - wi * im[j]
-                ti = wr * im[j] + wi * re[j]
-                re[j] = re[i] - tr
-                im[j] = im[i] - ti
-                re[i] += tr
-                im[i] += ti
-                nwr = wr * w_re - wi * w_im
-                wi = wr * w_im + wi * w_re
-                wr = nwr
-        length *= 2
+def _mel_filterbank(n_fft: int, rate: int, n_mels: int = N_MELS) -> np.ndarray:
+    """Triangular mel filterbank (n_mels, n_fft//2+1)."""
+    n_bins = n_fft // 2 + 1
+    f_max = rate / 2.0
+    mels = np.linspace(_hz_to_mel(0.0), _hz_to_mel(f_max), n_mels + 2)
+    hz = _mel_to_hz(mels)
+    bins = np.floor((n_fft + 1) * hz / rate).astype(int)
+    bins = np.clip(bins, 0, n_bins - 1)
+    fb = np.zeros((n_mels, n_bins), dtype=np.float64)
+    for i in range(n_mels):
+        left, center, right = bins[i], bins[i + 1], bins[i + 2]
+        if center == left:
+            center += 1
+        if right == center:
+            right += 1
+        right = min(right, n_bins - 1)
+        for j in range(left, center):
+            fb[i, j] = (j - left) / max(1, center - left)
+        for j in range(center, right):
+            fb[i, j] = (right - j) / max(1, right - center)
+    # L1 normalize each filter
+    s = fb.sum(axis=1, keepdims=True)
+    s[s == 0] = 1.0
+    return fb / s
 
 
-def _rfft_mags(samples: list[float]) -> list[float]:
-    """|FFT| for real input length BLOCK → BLOCK/2+1 bins."""
-    re = list(samples)
-    im = [0.0] * BLOCK
-    _fft_inplace(re, im)
-    half = BLOCK // 2
-    return [math.hypot(re[k], im[k]) for k in range(half + 1)]
+def _band_mask(freqs: np.ndarray, lo: float, hi: float) -> np.ndarray:
+    return (freqs >= lo) & (freqs < hi)
 
-
-def _hann(n: int) -> list[float]:
-    if n == 1:
-        return [1.0]
-    return [0.5 - 0.5 * math.cos(2.0 * math.pi * i / (n - 1)) for i in range(n)]
-
-
-_HANN = _hann(BLOCK)
-
-
-# ── feature helpers ─────────────────────────────────────────────────
-
-def _band_energy(mags: list[float], rate: int, lo: float, hi: float) -> float:
-    n = len(mags)
-    df = rate / BLOCK
-    total = 0.0
-    for k, m in enumerate(mags):
-        f = k * df
-        if lo <= f < hi:
-            total += m * m
-    return total
-
-
-def _spectral_shape(mags: list[float], rate: int) -> dict[str, float]:
-    df = rate / BLOCK
-    freqs = [k * df for k in range(len(mags))]
-    power = [m * m for m in mags]
-    s = sum(power) or 1e-20
-    centroid = sum(f * p for f, p in zip(freqs, power)) / s
-    # bandwidth (2nd moment around centroid)
-    bw = math.sqrt(sum(((f - centroid) ** 2) * p for f, p in zip(freqs, power)) / s)
-    # rolloff 85%
-    target = 0.85 * s
-    acc = 0.0
-    rolloff = freqs[-1]
-    for f, p in zip(freqs, power):
-        acc += p
-        if acc >= target:
-            rolloff = f
-            break
-    # flatness: geo mean / arith mean of magnitudes (skip DC)
-    body = [max(m, 1e-20) for m in mags[1:]]
-    log_sum = sum(math.log(m) for m in body)
-    geo = math.exp(log_sum / len(body))
-    arith = sum(body) / len(body)
-    flatness = geo / arith if arith > 0 else 0.0
-    # dominant bin (ignore DC)
-    dom_k = max(range(1, len(mags)), key=lambda k: mags[k])
-    return {
-        "centroid_hz": centroid,
-        "bandwidth_hz": bw,
-        "rolloff_hz": rolloff,
-        "flatness": flatness,
-        "dominant_hz": dom_k * df,
-    }
-
-
-def _chroma(mags: list[float], rate: int) -> list[float]:
-    """12 pitch-class energies from spectral peaks (A4=440)."""
-    chroma = [0.0] * CHROMA_BINS
-    df = rate / BLOCK
-    for k, m in enumerate(mags):
-        if k == 0:
-            continue
-        f = k * df
-        if f < 40.0 or f > 5000.0:
-            continue
-        # MIDI note number
-        midi = 69.0 + 12.0 * math.log2(f / 440.0)
-        pc = int(round(midi)) % 12
-        chroma[pc] += m * m
-    s = sum(chroma) or 1e-20
-    return [c / s for c in chroma]
-
-
-def _zcr(block: array.array) -> float:
-    if len(block) < 2:
-        return 0.0
-    crosses = 0
-    prev = block[0]
-    for s in block[1:]:
-        if (prev >= 0) != (s >= 0) and (prev != 0 or s != 0):
-            crosses += 1
-        prev = s
-    return crosses / (len(block) - 1)
-
-
-# ── observer ────────────────────────────────────────────────────────
 
 class RoomObserver:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._samples = array.array("h")
         self._rate = 16000
+        self._samples = np.zeros(0, dtype=np.float32)
         self._total = 0
         self._last_feed = 0.0
-        self._pending = array.array("h")
+        self._pending = np.zeros(0, dtype=np.float32)
         self._energies: list[tuple[float, float]] = []
         self._fluxes: list[tuple[float, float]] = []
         self._onsets: list[float] = []
-        self._band_onsets: dict[str, list[float]] = {
-            "bass": [], "high": [],
-        }
-        self._prev_mags: list[float] | None = None
-        self._mag_hist: list[list[float]] = []  # for HPSS-lite
+        self._band_onsets: dict[str, list[float]] = {"bass": [], "high": []}
+        self._prev_band: dict[str, float] = {"bass": 0.0, "high": 0.0}
+        self._prev_mag: np.ndarray | None = None
+        self._mag_hist: list[np.ndarray] = []
         self._last_features: dict = {}
         self._last_snapshot = 0.0
+        self._mel_fb: np.ndarray | None = None
+        self._mel_rate = 0
+
+    def _ensure_mel(self, rate: int) -> np.ndarray:
+        if self._mel_fb is None or self._mel_rate != rate:
+            self._mel_fb = _mel_filterbank(N_FFT, rate, N_MELS)
+            self._mel_rate = rate
+        return self._mel_fb
 
     # -- ingest ------------------------------------------------------
 
     def feed(self, pcm16: bytes, sample_rate: int) -> int:
-        chunk = array.array("h")
-        chunk.frombytes(pcm16[: len(pcm16) - (len(pcm16) % 2)])
+        if len(pcm16) < 2:
+            return 0
+        raw = np.frombuffer(pcm16, dtype="<i2")
+        chunk = raw.astype(np.float32) / 32768.0
         now = time.monotonic()
         with self._lock:
             self._rate = sample_rate or self._rate
-            self._samples.extend(chunk)
+            self._samples = np.concatenate([self._samples, chunk])
             self._total += len(chunk)
             self._last_feed = now
             keep = int(WINDOW_SECONDS * self._rate)
             if len(self._samples) > keep:
-                del self._samples[: len(self._samples) - keep]
-            self._pending.extend(chunk)
+                self._samples = self._samples[-keep:]
+            self._pending = np.concatenate([self._pending, chunk])
             self._analyze_pending(now)
             if now - self._last_snapshot >= SNAPSHOT_EVERY:
                 self._last_snapshot = now
@@ -226,74 +137,92 @@ class RoomObserver:
 
     def _analyze_pending(self, now: float) -> None:
         rate = self._rate
-        max_e = int(WINDOW_SECONDS * rate / BLOCK)
-        while len(self._pending) >= BLOCK:
-            block = self._pending[:BLOCK]
-            del self._pending[:BLOCK]
+        # Sliding window: each step consumes HOP samples, analyses last N_FFT.
+        while len(self._pending) >= N_FFT:
+            frame = self._pending[:N_FFT]
+            self._pending = self._pending[HOP:]
 
-            # time-domain
-            acc = 0
-            peak_i = 0
-            for s in block:
-                v = s if s >= 0 else -s
-                acc += s * s
-                if v > peak_i:
-                    peak_i = v
-            rms = math.sqrt(acc / BLOCK) / 32768.0
-            peak = peak_i / 32768.0
+            # time domain on the newest hop inside the frame
+            hop = frame[-HOP:]
+            rms = float(np.sqrt(np.mean(hop ** 2)))
+            peak = float(np.max(np.abs(hop)))
             crest = (peak / rms) if rms > 1e-6 else 0.0
-            zcr = _zcr(block)
+            zcr = float(np.mean(np.abs(np.diff(np.signbit(hop).astype(np.int8)))))
 
-            # STFT frame
-            floats = [block[i] / 32768.0 * _HANN[i] for i in range(BLOCK)]
-            mags = _rfft_mags(floats)
-            shape = _spectral_shape(mags, rate)
-            chroma = _chroma(mags, rate)
-            bands = {
-                name: _band_energy(mags, rate, lo, hi)
-                for name, lo, hi in BANDS
-            }
-            band_sum = sum(bands.values()) or 1e-20
-            bands_n = {k: v / band_sum for k, v in bands.items()}
+            # Single-frame rFFT (equivalent to one STFT column)
+            windowed = frame * np.hanning(N_FFT).astype(np.float32)
+            spec = np.fft.rfft(windowed)
+            mag = np.abs(spec)
+            freqs = np.fft.rfftfreq(N_FFT, d=1.0 / rate)
+            power = mag ** 2
+            psum = float(power.sum()) or 1e-20
 
-            # spectral flux (half-wave rectified)
+            # shape
+            centroid = float((freqs * power).sum() / psum)
+            bandwidth = float(np.sqrt(((freqs - centroid) ** 2 * power).sum() / psum))
+            cump = np.cumsum(power)
+            rolloff = float(freqs[min(int(np.searchsorted(cump, 0.85 * psum)), len(freqs) - 1)])
+            body = mag[1:]
+            body = np.maximum(body, 1e-20)
+            flatness = float(np.exp(np.mean(np.log(body))) / np.mean(body))
+            dom_k = int(np.argmax(mag[1:]) + 1)
+            dominant = float(freqs[dom_k])
+
+            # bands
+            bands: dict[str, float] = {}
+            for name, lo, hi in BANDS:
+                m = _band_mask(freqs, lo, hi)
+                bands[name] = float(power[m].sum() / psum)
+
+            # mel
+            fb = self._ensure_mel(rate)
+            mel = fb @ power
+            mel_n = mel / (mel.sum() or 1e-20)
+
+            # chroma from power
+            chroma = np.zeros(CHROMA_BINS, dtype=np.float64)
+            for k, f in enumerate(freqs):
+                if k == 0 or f < 40.0 or f > 5000.0:
+                    continue
+                midi = 69.0 + 12.0 * np.log2(f / 440.0)
+                pc = int(round(midi)) % 12
+                chroma[pc] += power[k]
+            chroma = chroma / (chroma.sum() or 1e-20)
+
+            # spectral flux
             flux = 0.0
-            if self._prev_mags is not None:
-                for a, b in zip(self._prev_mags, mags):
-                    d = b - a
-                    if d > 0:
-                        flux += d
-            self._prev_mags = mags
-            # normalize flux roughly by frame energy
-            flux_n = flux / (sum(mags) + 1e-9)
+            if self._prev_mag is not None and len(self._prev_mag) == len(mag):
+                diff = mag - self._prev_mag
+                flux = float(np.sum(diff[diff > 0]) / (mag.sum() + 1e-9))
+            self._prev_mag = mag
 
             self._energies.append((now, rms))
-            self._fluxes.append((now, flux_n))
+            self._fluxes.append((now, flux))
+            max_e = int(WINDOW_SECONDS * rate / HOP)
             if len(self._energies) > max_e:
-                self._energies.pop(0)
+                self._energies = self._energies[-max_e:]
             if len(self._fluxes) > max_e:
-                self._fluxes.pop(0)
+                self._fluxes = self._fluxes[-max_e:]
 
-            # flux-based global onset
-            recent_flux = [f for _, f in self._fluxes[-40:]]
+            # global onset
+            recent_flux = [f for _, f in self._fluxes[-48:]]
             if len(recent_flux) >= 12:
-                floor = sorted(recent_flux)[len(recent_flux) // 2]
-                if (flux_n > max(0.02, floor * FLUX_RATIO)
+                floor = float(np.median(recent_flux))
+                if (flux > max(0.015, floor * FLUX_RATIO)
                         and (not self._onsets
                              or now - self._onsets[-1] > ONSET_REFRACTORY)):
                     self._onsets.append(now)
                     if len(self._onsets) > 400:
-                        self._onsets.pop(0)
+                        self._onsets = self._onsets[-400:]
 
-            # band-local onsets (bass vs hats) via band energy jumps
-            self._band_onset_tick(now, "bass", bands_n["bass"], 0.12)
-            self._band_onset_tick(now, "high",
-                                  bands_n["high"] + bands_n["air"], 0.10)
+            # band onsets
+            self._band_onset(now, "bass", bands["bass"] + bands["sub"], 0.10)
+            self._band_onset(now, "high", bands["high"] + bands["air"], 0.08)
 
-            # HPSS-lite history
-            self._mag_hist.append(mags)
-            if len(self._mag_hist) > SPEC_HISTORY:
-                self._mag_hist.pop(0)
+            # HPSS on recent magnitude history
+            self._mag_hist.append(mag)
+            if len(self._mag_hist) > MAG_HIST:
+                self._mag_hist = self._mag_hist[-MAG_HIST:]
             harm_r, perc_r = self._hpss_ratio()
 
             self._last_features = {
@@ -301,68 +230,50 @@ class RoomObserver:
                 "peak": peak,
                 "crest": crest,
                 "zcr": zcr,
-                "flux": flux_n,
-                "centroid_hz": shape["centroid_hz"],
-                "bandwidth_hz": shape["bandwidth_hz"],
-                "rolloff_hz": shape["rolloff_hz"],
-                "flatness": shape["flatness"],
-                "dominant_hz": shape["dominant_hz"],
-                "band_sub": bands_n["sub"],
-                "band_bass": bands_n["bass"],
-                "band_lowmid": bands_n["lowmid"],
-                "band_mid": bands_n["mid"],
-                "band_high": bands_n["high"],
-                "band_air": bands_n["air"],
+                "flux": flux,
+                "centroid_hz": centroid,
+                "bandwidth_hz": bandwidth,
+                "rolloff_hz": rolloff,
+                "flatness": flatness,
+                "dominant_hz": dominant,
+                "band_sub": bands["sub"],
+                "band_bass": bands["bass"],
+                "band_lowmid": bands["lowmid"],
+                "band_mid": bands["mid"],
+                "band_high": bands["high"],
+                "band_air": bands["air"],
                 "harmonic_ratio": harm_r,
                 "percussive_ratio": perc_r,
-                "chroma": chroma,
+                "chroma": chroma.tolist(),
+                "mel": mel_n.tolist(),
             }
 
-    def _band_onset_tick(self, now: float, name: str, energy: float,
-                         floor: float) -> None:
+    def _band_onset(self, now: float, name: str, energy: float,
+                    floor: float) -> None:
+        prev = self._prev_band.get(name, 0.0)
+        self._prev_band[name] = energy
         hist = self._band_onsets[name]
-        # reuse list as ring of (t, e) via parallel energies — store onsets only
-        key = f"_prev_band_{name}"
-        prev = getattr(self, key, 0.0)
-        setattr(self, key, energy)
-        if energy > max(floor, prev * 1.7):
-            last = hist[-1] if hist else 0.0
-            if now - last > ONSET_REFRACTORY:
+        if energy > max(floor, prev * 1.65):
+            if not hist or now - hist[-1] > ONSET_REFRACTORY:
                 hist.append(now)
                 if len(hist) > 200:
-                    del hist[: len(hist) - 200]
+                    del hist[:-200]
 
     def _hpss_ratio(self) -> tuple[float, float]:
-        """Median-filter HPSS-lite on recent magnitude frames.
-
-        Harmonic ≈ horizontal (time) median; percussive ≈ vertical (freq)
-        median. Ratios of energy in each mask. Needs a few frames.
-        """
-        hist = self._mag_hist
-        if len(hist) < 5:
+        """Fitzgerald-style median-filter HPSS on recent STFT frames."""
+        if len(self._mag_hist) < 7:
             return 0.5, 0.5
-        n_frames = len(hist)
-        n_bins = len(hist[0])
-        # current frame index
-        fi = n_frames - 1
-        harm_e = perc_e = 0.0
-        tw = min(7, n_frames)  # time window
-        fw = 7                 # freq window
-        for bin_k in range(n_bins):
-            # horizontal median (across time at this bin)
-            t0 = max(0, fi - tw + 1)
-            h_slice = sorted(hist[t][bin_k] for t in range(t0, fi + 1))
-            h_med = h_slice[len(h_slice) // 2]
-            # vertical median (across freq at current frame)
-            k0 = max(0, bin_k - fw // 2)
-            k1 = min(n_bins, bin_k + fw // 2 + 1)
-            v_slice = sorted(hist[fi][kk] for kk in range(k0, k1))
-            v_med = v_slice[len(v_slice) // 2]
-            mag = hist[fi][bin_k]
-            if h_med >= v_med:
-                harm_e += mag * mag
-            else:
-                perc_e += mag * mag
+        S = np.stack(self._mag_hist, axis=1)  # (freq, time)
+        # harmonic: median across time; percussive: median across frequency
+        harm = median_filter(S, size=(1, 7))
+        perc = median_filter(S, size=(17, 1))
+        # soft mask on latest frame
+        h = harm[:, -1]
+        p = perc[:, -1]
+        mask_h = h ** 2 / (h ** 2 + p ** 2 + 1e-20)
+        mag2 = S[:, -1] ** 2
+        harm_e = float((mask_h * mag2).sum())
+        perc_e = float(((1.0 - mask_h) * mag2).sum())
         total = harm_e + perc_e or 1e-20
         return harm_e / total, perc_e / total
 
@@ -384,14 +295,14 @@ class RoomObserver:
                 bpm /= 2
             if not BPM_LOW <= bpm <= BPM_HIGH:
                 continue
-            bin_id = round(math.log(bpm) / 0.03)
+            bin_id = int(round(np.log(bpm) / 0.03))
             votes[bin_id] = votes.get(bin_id, 0) + 1
         if not votes:
             return 0.0
         best, count = max(votes.items(), key=lambda kv: kv[1])
         if count < 4:
             return 0.0
-        return round(math.exp(best * 0.03), 1)
+        return round(float(np.exp(best * 0.03)), 1)
 
     def _opm(self, times: list[float], now: float, window: float = 12.0) -> float:
         recent = [t for t in times if now - t <= window]
@@ -402,12 +313,12 @@ class RoomObserver:
         with self._lock:
             age = now - self._last_feed if self._last_feed else float("inf")
             second = [e for t, e in self._energies if now - t <= 1.0]
-            rms = (math.sqrt(sum(e * e for e in second) / len(second))
-                   if second else 0.0)
-            peak = max(second) if second else 0.0
+            rms = float(np.sqrt(np.mean(np.square(second)))) if second else 0.0
+            peak = float(max(second)) if second else 0.0
             feat = dict(self._last_features)
             chroma = feat.pop("chroma", [0.0] * CHROMA_BINS)
-            out = {
+            feat.pop("mel", None)  # reserved for richer clients; not in proto yet
+            return {
                 "active": age < 3.0,
                 "rms": round(rms, 4),
                 "peak": round(peak, 4),
@@ -416,7 +327,6 @@ class RoomObserver:
                 "seconds_buffered": round(len(self._samples) / self._rate, 1),
                 "last_chunk_age": (round(age, 1) if age != float("inf")
                                    else -1.0),
-                # spectral
                 "spectral_centroid_hz": round(feat.get("centroid_hz", 0.0), 1),
                 "spectral_rolloff_hz": round(feat.get("rolloff_hz", 0.0), 1),
                 "spectral_bandwidth_hz": round(feat.get("bandwidth_hz", 0.0), 1),
@@ -437,18 +347,23 @@ class RoomObserver:
                     self._band_onsets["bass"], now),
                 "hat_onsets_per_minute": self._opm(
                     self._band_onsets["high"], now),
-                "chroma": [round(c, 4) for c in chroma],
+                "chroma": [round(float(c), 4) for c in chroma],
             }
-            return out
+
+    def mel_spectrum(self) -> list[float]:
+        """Latest 40-band mel energies (normalized), empty if cold."""
+        with self._lock:
+            return list(self._last_features.get("mel", []))
 
     # -- snapshot ----------------------------------------------------
 
     def _write_snapshot(self) -> None:
         _SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
         tmp = _SNAPSHOT_DIR / "latest.wav.tmp"
+        pcm = np.clip(self._samples * 32767.0, -32768, 32767).astype("<i2")
         with wave.open(str(tmp), "wb") as w:
             w.setnchannels(1)
             w.setsampwidth(2)
             w.setframerate(self._rate)
-            w.writeframes(self._samples.tobytes())
+            w.writeframes(pcm.tobytes())
         tmp.replace(_SNAPSHOT_DIR / "latest.wav")

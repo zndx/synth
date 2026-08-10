@@ -43,6 +43,10 @@ in
 
   dotenv.enable = true;
 
+  # numpy/scipy uv wheels need zlib at runtime; host libstdc++ is fine
+  # (do NOT add stdenv.cc.cc.lib — leaks Nix libstdc++ onto host ELFs).
+  env.LD_LIBRARY_PATH = lib.makeLibraryPath [ pkgs.zlib ];
+
   packages = with pkgs; [
     git
     gh
@@ -65,6 +69,8 @@ in
     # secrets
     sops
     age
+    # scientific python wheels (numpy C extensions)
+    zlib
     # object store
     mc      # wrapped "local" alias bound to RUSTFS_* at runtime (see above)
     rustfs  # the binary from the overlay

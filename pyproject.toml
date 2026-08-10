@@ -17,6 +17,8 @@ dependencies = [
     "zstandard>=0.25.0",
     "pyiceberg[s3fs,sql-postgres]>=0.11.1",
     "pyarrow>=25.0.0",
+    "numpy>=2",
+    "scipy>=1.11",
 ]
 
 [project.scripts]
